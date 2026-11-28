@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -12,11 +11,13 @@ import (
 
 // SetSnippetSSH configures snippet uploads to explicitly mapped Proxmox nodes.
 // Configure before using the client concurrently; subsequent caller map changes
-// cannot change the client's destinations. An empty user selects root.
-func (c *Client) SetSnippetSSH(hosts map[string]string, user, identityFile string) {
+// cannot change the client's destinations. An empty user selects root; an empty
+// knownHostsFile preserves the caller's normal OpenSSH known_hosts configuration.
+func (c *Client) SetSnippetSSH(hosts map[string]string, user, identityFile, knownHostsFile string) {
 	c.snippetSSHHosts = maps.Clone(hosts)
 	c.snippetSSHUser = user
 	c.snippetSSHIdentityFile = identityFile
+	c.snippetSSHKnownHostsFile = knownHostsFile
 }
 
 // snippetUploadScript runs on the selected node. pvesm resolves the storage's
@@ -104,22 +105,26 @@ func (c *Client) UploadSnippet(ctx context.Context, node, storage, filename, con
 	if !safeSnippetComponent(filename, true) {
 		return fmt.Errorf("invalid snippet filename %q; use a filename without directory components", filename)
 	}
+	if strings.ContainsAny(c.snippetSSHIdentityFile, "\x00\r\n") || strings.ContainsAny(c.snippetSSHKnownHostsFile, "\x00\r\n\"\\") {
+		return fmt.Errorf("invalid snippet SSH file option")
+	}
 	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", "-l", user}
 	if c.snippetSSHIdentityFile != "" {
 		args = append(args, "-i", c.snippetSSHIdentityFile)
+	}
+	if c.snippetSSHKnownHostsFile != "" {
+		args = append(args, "-o", "UserKnownHostsFile=\""+c.snippetSSHKnownHostsFile+"\"", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "KnownHostsCommand=none")
 	}
 	volid := storage + ":snippets/" + filename
 	command := "sh -c " + shellQuote(snippetUploadScript) + " sh " + shellQuote(volid) + " " + strconv.Itoa(len(content))
 	args = append(args, "--", host, command)
 	cmd := exec.CommandContext(ctx, "ssh", args...) // #nosec G204 -- fixed executable; validated host/user/components, -- ends options, remote arguments are shell-quoted
 	cmd.Stdin = strings.NewReader(content)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("snippet SSH upload to node %q: %w", node, ctx.Err())
 		}
-		return fmt.Errorf("snippet SSH upload to node %q failed: %w: %s", node, err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("snippet SSH upload to node %q failed; check node authorization and independently verified host keys", node)
 	}
 	return nil
 }

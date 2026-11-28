@@ -104,6 +104,12 @@ func NewHTTPGateway(ctx context.Context, grpcAddr string, caCertPEM []byte, serv
 	if err := apiv1.RegisterConfigServiceHandler(ctx, gw, conn); err != nil {
 		return nil, err
 	}
+	if err := apiv1.RegisterProvisioningServiceHandler(ctx, gw, conn); err != nil {
+		return nil, err
+	}
+	if err := apiv1.RegisterBlueprintServiceHandler(ctx, gw, conn); err != nil {
+		return nil, err
+	}
 
 	mux := http.NewServeMux()
 	// API surface — wrapped in cookie→bearer middleware, then Login-response

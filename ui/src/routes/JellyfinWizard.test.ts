@@ -9,6 +9,7 @@ import type * as ControllerAPI from '../lib/api';
 import { auth } from '../lib/auth';
 import { recordAuthority, resetAuthority } from '../lib/authority';
 import { REVIEW_KEYS } from '../lib/deployment';
+import { provisioning } from '../lib/provisioning';
 
 // DeploymentReview captures these functions at module initialization.
 vi.mock('../lib/api', async (importOriginal) => {
@@ -31,6 +32,10 @@ beforeEach(() => {
   recordAuthority('mirror');
   vi.spyOn(inventoryApi, 'list').mockResolvedValue({ resources: [saved('offline-gpu')] });
   vi.spyOn(discovery, 'contexts').mockResolvedValue({ contexts: [{ name: 'lab', defaultContext: true }] });
+  vi.spyOn(provisioning, 'identities').mockResolvedValue({});
+  vi.spyOn(provisioning, 'access').mockResolvedValue({});
+  vi.spyOn(provisioning, 'placement').mockImplementation(async (context, node = '') => ({ context, node, nodes: [{ name: 'pve1' }],
+    templates: node ? [{ vmid: '9000', name: 'clean-ubuntu' }] : [], storages: node ? [{ name: 'local-lvm' }] : [], bridges: node ? [{ name: 'vmbr0', active: true }] : [] }));
   vi.spyOn(ping, 'ping').mockResolvedValue({ echo: '', serverVersion: 'fixture', supportsIdempotentApply: true, controllerId: 'controller' });
   vi.spyOn(session, 'whoami').mockResolvedValue({ userId: 'operator', sessionId: 'session', principalId: 'operator', role: 'admin' });
   vi.spyOn(resources, 'list').mockRejectedValue(new Error('An unrelated Proxmox context is offline'));
@@ -106,7 +111,7 @@ describe('saved metadata guest selection', () => {
     expect(choices()).toEqual(['']);
     check('Provision a new VM'); await tick();
     expect(control('Proxmox context').disabled).toBe(false);
-    expect(button('Prepare and save deployment review').disabled).toBe(false);
+    expect(button('Prepare and save deployment review').disabled).toBe(true);
     expect(resources.list).not.toHaveBeenCalled();
   });
 
@@ -117,16 +122,15 @@ describe('saved metadata guest selection', () => {
     expect(resources.list).not.toHaveBeenCalled();
   });
 
-  it('refreshes saved choices after an error and clears stale guest consent without Apply', async () => {
+  it('refreshes saved choices after an error without treating metadata as guest readiness or submitting work', async () => {
     vi.mocked(inventoryApi.list).mockRejectedValueOnce(new Error('Temporary saved-store outage')).mockResolvedValueOnce({ resources: [saved('recovered-gpu')] });
     await open();
-    check('This is a dedicated'); check('I will verify'); await tick();
     button('Refresh saved VM choices').click(); await settle();
     expect(choices()).toContain('recovered-gpu');
+    expect((control('Saved managed VM') as HTMLSelectElement).value).toBe('');
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect((control('This is a dedicated') as HTMLInputElement).checked).toBe(false);
-    expect((control('I will verify') as HTMLInputElement).checked).toBe(false);
     expect(resources.apply).not.toHaveBeenCalled();
+    expect(resources.get).not.toHaveBeenCalled();
     expect(resources.list).not.toHaveBeenCalled();
   });
 
@@ -152,11 +156,16 @@ describe('saved metadata guest selection', () => {
 async function fillVMForm(overrides: Record<string, string> = {}) {
   vi.mocked(resources.get).mockRejectedValue(new ApiError(404, 'not found'));
   await open(); check('Provision a new VM'); await tick();
+  const choose = async (label: string, value: string) => { const node = control(label); node.value = value; node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); await settle(); };
+  await choose('SSH access setup', 'advanced');
+  await choose('Proxmox node', 'pve1');
+  await choose('Ubuntu 24.04 amd64 template', '9000');
+  await choose('Storage', 'local-lvm'); await choose('Network bridge', 'vmbr0');
+  check('I confirmed this is a clean Ubuntu'); await tick();
   const fields = {
-    'VM name': 'gpu', 'Proxmox node': 'pve1', 'Ubuntu 24.04 template VMID': '9000',
-    'VM disk and EFI storage': 'local-lvm', 'Network bridge': 'vmbr0',
+    'VM name': 'gpu',
     'Verified PCI/GPU resource mapping': 'gpu', 'Guest SSH public key': 'ssh-ed25519 fixture',
-    'Controller-side SSH private key file': '/keys/guest', 'Official pinned image': 'jellyfin/jellyfin@sha256:' + 'a'.repeat(64),
+    'Controller-side SSH private key file': '/keys/guest', 'Controller-side verified known_hosts file': '/keys/hosts', 'Official pinned image': 'jellyfin/jellyfin@sha256:' + 'a'.repeat(64),
     'NAS hostname/address': 'nas.example.invalid', 'SMB share': 'media', 'SMB credentials secret key': 'nas',
     'Admin username': 'admin', 'Admin password secret key': 'admin', 'Viewer username': 'viewer', 'Viewer password secret key': 'viewer',
     ...overrides,
@@ -164,7 +173,7 @@ async function fillVMForm(overrides: Record<string, string> = {}) {
   for (const [label, value] of Object.entries(fields)) {
     const field = control(label); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  check('This is a dedicated'); check('I will verify'); await tick();
+  await tick();
 }
 async function prepareVMReview(overrides: Record<string, string> = {}) {
   await fillVMForm(overrides);
@@ -230,13 +239,15 @@ describe('visible blocked deployment diagnostics', () => {
     button('Refresh preview').click(); await waitForReview();
     expect(host.querySelector('[aria-label="Preview validation errors"]')).toBeNull();
     expect(button('Apply reviewed step').disabled).toBe(true);
-    check('I confirm this dedicated'); check('I verified this guest'); await tick();
+    check('I confirm this dedicated'); await tick();
     expect(button('Apply reviewed step').disabled).toBe(false);
     expect(resources.apply).not.toHaveBeenCalled();
   });
 
   it('surfaces a field-only submission-time failure without sending Apply or saving a new request key', async () => {
     await prepareVMReview();
+    expect(button('Apply reviewed step').disabled).toBe(true);
+    check('I confirm this dedicated'); await tick();
     expect(button('Apply reviewed step').disabled).toBe(false);
     vi.mocked(resources.dryRunApply).mockResolvedValueOnce({
       operation: 'create', fieldErrors: [{
@@ -492,6 +503,7 @@ describe('dedicated VM sizing', () => {
       vi.mocked(resources.get).mockResolvedValue({ applied: resource, resource: { ...resource, status: { state: 'running', ready: true } } });
       return { operationId: 'sized-operation', requestId: request.requestId };
     });
+    check('I confirm this dedicated'); await tick();
     button('Apply reviewed step').click(); await settle();
     expect(resources.apply).toHaveBeenCalledTimes(1);
     expect(vi.mocked(resources.apply).mock.calls[0][0]).toMatchObject({ createOnly: true, resource: { spec: selected } });

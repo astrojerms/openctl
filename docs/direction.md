@@ -127,6 +127,13 @@ of application health; a passed fake-provider test is not hardware validation.
   and failure recovery. Prepared reviews now resume explicitly with durable
   request recovery, fresh consent and reverified dependencies; no manual
   guest-script staging.
+- Console-first named-context/bootstrap setup, observed VM placement choices,
+  and explicit QGA-bound guest trust publication; no private key entry in the
+  browser, trust-on-first-use or hidden restart.
+- Reusable typed blueprints and immutable named deployment snapshots. Grouped
+  saved status is bookkeeping, never live health, a global plan, a second
+  mutation engine or automatic dependency execution. Each resource retains
+  independent native preview, Apply, recovery and later reconciliation.
 - Linux/SSH/Proxmox installation and accurate onboarding documentation.
 
 ### Tier 3 — proof, then breadth

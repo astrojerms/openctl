@@ -165,18 +165,50 @@ Docker CE and checksum-verified Compose 5.8.1 on a clean Ubuntu 24.04 amd64
 template; `compose-application` then deploys the app. Kubernetes, a GPU, NAS and
 manual Compose upgrades are not prerequisites.
 
-Each resource has its own preview, explicit Apply and durable recovery. New
-cloud-init bootstraps require snippets-enabled Proxmox storage and verified node
-SSH; an API token cannot upload snippets. Existing Docker guests are never
-silently resized or upgraded. Obtain the guest's actual SSH host key through the
-native **Download verified SSH host keys** action, bound to the tracked VM
-identity and verified Proxmox connection, then explicitly use the private
-known_hosts download on the controller host.
+Each resource has its own preview, explicit Apply and durable recovery. Select
+observed nodes, templates, image storage and bridges in the console; confirm the
+source is a clean Ubuntu 24.04 amd64 image rather than inferring that from its name.
+New cloud-init bootstraps require snippets-enabled storage and verified node SSH;
+an API token cannot upload snippets. Existing Docker guests are never silently
+resized or upgraded.
+
+Guided SSH setup generates a named Ed25519 identity on the controller and reserves
+an exact per-guest trust path before provisioning. Private key bytes never enter
+the browser. After the guest exists, explicitly review its physical identity,
+agent-observed IP and SSH fingerprint, then verify and publish that exact binding
+through verified Proxmox HTTPS/QGA. No network keyscan, automatic acceptance or
+overwrite occurs. Advanced existing controller-host paths and the native
+**Download verified SSH host keys** action remain available.
 
 Follow the [first-application walkthrough](QUICKSTART.md#deploy-your-first-application)
 for installation, provider trust, template selection, bootstrap inspection and
 strict loopback forwarding. Downloadable YAML/ZIP declarations remain portable
 without becoming permission to Apply or automatic retries.
+
+## Reusable Blueprints And Named Deployments
+
+Save a Compose workflow as a blueprint, or open **Blueprints** to author a
+definition. Parameters have string, integer, boolean or object types; exact
+`{"$param":"name"}` objects substitute values without interpolation or an
+expression language. Steps contain one raw resource or an existing template and
+its parameters. `$ref` and `$secret` markers stay unresolved until native resource
+preview/admission. Use secret references, not plaintext credentials: definitions
+and instance parameters are saved intent, not a secret store.
+
+Render parameters, review the resource snapshots, then save a named deployment.
+That creates no infrastructure. Instances freeze the definition revision and
+rendered resources; editing or deleting the definition never rewrites them.
+Every resource still has its own native preview, explicit Apply, durable request
+identity and recovery. Grouped status reads saved operation history, not live
+health, and never scans providers or executes a global plan.
+
+Unknown work stays bound to its original actor, immutable snapshot, request key
+and exact historical flags. Explicit same-key retransmission requires a fresh
+preview and renewed authorization; reload never retries or restores consent.
+Accepted or pruned work cannot be replayed as a new request. Inspect successful
+resources and reconcile later changes in their independent editors. Forgetting a
+deployment deletes tracking only, preserves all infrastructure, and is blocked
+while associated work is active or uncertain.
 
 ## Run The Controller In The Foreground
 
@@ -580,11 +612,16 @@ it never turns a missing resource or cached outcome into new deletion authority.
 
 ## Connect And Adopt An Existing Lab
 
-In the console, open **Providers**, save the Proxmox credentials, and restart the
-controller. Configuration changes are startup-only. Open **Discover
-infrastructure**, test each connection, discover existing VMs, and review a VM's
-observed desired manifest before adopting it. Adoption is admin-only, requires
-an idle controller with GitOps disabled, and never applies or changes the VM.
+In **Providers**, configure a named Proxmox context, token source, verified CA and
+per-node snippet SSH access. Public CA PEM and independently verified known_hosts
+can be supplied in the console, or referenced through controller-host files.
+Named edits preserve other contexts and credentials; keys can be generated on
+the controller without exposing private bytes. Configuration changes are
+startup-only: explicitly restart an idle controller before using saved changes.
+Open **Discover infrastructure**, test each connection, discover existing VMs,
+and review a VM's observed desired manifest before adopting it. Adoption is
+admin-only, requires an idle controller with GitOps disabled, and never applies
+or changes the VM.
 
 Native Proxmox uses HTTPS with certificate and hostname verification by default.
 For a private/self-signed CA, obtain its PEM bundle through a trusted,

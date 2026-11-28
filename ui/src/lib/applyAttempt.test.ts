@@ -10,9 +10,9 @@ const me = { sessionId: 'session-one', principalId: identity.userId, role: 'admi
 const request: ApplyRequest = { resource: { apiVersion: scope.apiVersion, kind: scope.kind, metadata: { name: 'first', labels: { env: 'lab' }, annotations: { purpose: 'exact' } }, spec: { password: 'literal-private-credential', upstream: { $ref: { apiVersion: 'test.openctl.io/v1', kind: 'Machine', name: 'upstream', field: 'status.ip' } } } }, createOnly: true, allowDestructive: true, iKnowThisBreaksTheCluster: true };
 const record: ApplyAttemptRecord = { version: 1, binding: identity, scope, target: { apiVersion: scope.apiVersion, kind: scope.kind, name: 'first' }, requestId: 'request-first' };
 const operation: Operation = { id: 'operation-first', requestId: record.requestId, type: 'apply', status: 'succeeded', apiVersion: record.target.apiVersion, kind: record.target.kind, resourceName: record.target.name };
-function harness(saved?: ApplyAttemptRecord) {
+function harness(saved?: ApplyAttemptRecord, targetScope = scope) {
   const values = new Map<string, string>();
-  if (saved) values.set(applyAttemptKey(scope), JSON.stringify(saved));
+  if (saved) values.set(applyAttemptKey(targetScope), JSON.stringify(saved));
   const storage = { getItem: vi.fn((key: string) => values.get(key) ?? null), setItem: vi.fn((key: string, value: string) => { values.set(key, value); }) };
   const api: ApplyAttemptAPI = {
     binding: vi.fn(async () => identity),
@@ -199,5 +199,67 @@ describe('metadata-only durable console Apply', () => {
     expect(h.unauthorized).toHaveBeenCalledOnce();
     expect(get(h.attempt).attempt).toBeNull();
     expect(get(h.attempt).ready).toBe(false);
+  });
+});
+
+describe('immutable named deployment request recovery', () => {
+  const deployment: ApplyAttemptScope = { source: 'deployment', deployment: 'welcome-one', step: 'guest', intentRevision: 'immutable-revision',
+    apiVersion: scope.apiVersion, kind: scope.kind, name: 'first' };
+  const saved: ApplyAttemptRecord = { ...record, scope: deployment, flags: { createOnly: true, allowDestructive: true, iKnowThisBreaksTheCluster: true } };
+
+  it('keeps historical flags but no intent, then explicitly retransmits the same unknown key after fresh authorization', async () => {
+    const h = harness(undefined, deployment);
+    vi.mocked(h.api.apply).mockRejectedValueOnce(new Error('acknowledgement lost')).mockResolvedValue({ requestId: record.requestId, operationId: operation.id });
+    vi.mocked(h.api.byRequest).mockRejectedValue(new ApiError(404, 'not admitted'));
+    await h.attempt.open(deployment, me);
+    await h.attempt.submit(request, h.reviewed);
+    expect(JSON.parse(h.values.get(applyAttemptKey(deployment))!)).toEqual(saved);
+    expect(h.values.get(applyAttemptKey(deployment))).not.toContain('literal-private-credential');
+    await h.attempt.recover();
+    expect(h.api.apply).toHaveBeenCalledTimes(1);
+    await h.attempt.retransmit(request, h.reviewed);
+    expect(h.api.apply).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(h.api.apply).mock.calls[1][0]).toEqual({ ...request, requestId: record.requestId });
+    expect(h.api.requestId).toHaveBeenCalledTimes(1);
+    await h.attempt.open({ ...deployment, intentRevision: 'different-snapshot' }, me);
+    expect(get(h.attempt).attempt).toBeNull();
+  });
+
+  it.each(['createOnly', 'allowDestructive', 'iKnowThisBreaksTheCluster'] as const)('rejects changed historical %s rather than minting another request', async (flag) => {
+    const h = harness(saved, deployment);
+    await h.attempt.open(deployment, me);
+    await h.attempt.retransmit({ ...request, [flag]: false }, h.reviewed);
+    expect(h.api.apply).not.toHaveBeenCalled();
+    expect(h.api.requestId).not.toHaveBeenCalled();
+    expect(get(h.attempt).attempt?.requestId).toBe(record.requestId);
+    expect(get(h.attempt).error).toContain('exact flags');
+  });
+
+  it.each(['accepted', 'pruned', 'unavailable'] as const)('never retransmits %s history', async (history) => {
+    const h = harness(saved, deployment);
+    if (history === 'accepted') vi.mocked(h.api.byRequest).mockResolvedValue({ ...operation, status: 'running' });
+    else vi.mocked(h.api.byRequest).mockRejectedValue(new ApiError(history === 'pruned' ? 412 : 503, history));
+    await h.attempt.open(deployment, me);
+    await h.attempt.retransmit(request, h.reviewed);
+    expect(h.api.apply).not.toHaveBeenCalled();
+    expect(h.api.requestId).not.toHaveBeenCalled();
+    expect(get(h.attempt).attempt?.requestId).toBe(record.requestId);
+  });
+
+  it('rechecks fresh review after an unknown-history lookup and captures the exact request before awaiting', async () => {
+    const h = harness(saved, deployment);
+    await h.attempt.open(deployment, me);
+    const pending = Promise.withResolvers<Operation>();
+    const started = Promise.withResolvers<void>();
+    vi.mocked(h.api.byRequest).mockImplementationOnce(() => { started.resolve(); return pending.promise; });
+    const mutable = structuredClone(request);
+    const retry = h.attempt.retransmit(mutable, h.reviewed);
+    await started.promise;
+    mutable.resource.metadata.name = 'another-target';
+    h.reviewed.mockReturnValue(false);
+    pending.reject(new ApiError(404, 'unknown'));
+    await retry;
+    expect(h.api.apply).not.toHaveBeenCalled();
+    expect(get(h.attempt).attempt?.requestId).toBe(record.requestId);
   });
 });

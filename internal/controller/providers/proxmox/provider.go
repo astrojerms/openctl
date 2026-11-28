@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/openctl/openctl/internal/controller/provideridentity"
@@ -291,10 +292,18 @@ func (p *Provider) DoAction(ctx context.Context, kind, name, action string) (*pr
 	}
 }
 
-// downloadSSHHostKeys fences the read with immutable binding and fresh,
-// configured-MAC address checks. No name-only legacy action fallback is allowed.
 func (p *Provider) downloadSSHHostKeys(ctx context.Context, name string) (*providers.ActionResult, error) {
-	fail := func(reason string) (*providers.ActionResult, error) {
+	trust, err := p.InspectGuestSSH(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return &providers.ActionResult{DownloadFilename: name + ".known_hosts", DownloadContent: trust.KnownHosts}, nil
+}
+
+// InspectGuestSSH fences the read with immutable binding and fresh configured-MAC
+// address checks. No name-only legacy action fallback is allowed.
+func (p *Provider) InspectGuestSSH(ctx context.Context, name string) (*providers.GuestSSHTrust, error) {
+	fail := func(reason string) (*providers.GuestSSHTrust, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("SSH host key inspection: %s: %w", reason, err)
 		}
@@ -349,9 +358,11 @@ func (p *Provider) downloadSSHHostKeys(ctx context.Context, name string) (*provi
 	if err != nil || after != before {
 		return fail("VM identity or fresh unique configured-MAC guest IPv4 address changed during inspection; no trust was emitted")
 	}
-	return &providers.ActionResult{
-		DownloadFilename: name + ".known_hosts",
-		DownloadContent:  knownhosts.Line([]string{knownhosts.Normalize(before + ":22")}, key) + "\n",
+	return &providers.GuestSSHTrust{
+		VMIdentity:     binding.Identity,
+		IP:             before,
+		KeyFingerprint: ssh.FingerprintSHA256(key),
+		KnownHosts:     knownhosts.Line([]string{knownhosts.Normalize(before + ":22")}, key) + "\n",
 	}, nil
 }
 

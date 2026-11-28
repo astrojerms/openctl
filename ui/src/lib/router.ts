@@ -27,6 +27,10 @@ export type Route =
   | { name: 'discover' }
   | { name: 'jellyfin' }
   | { name: 'compose' }
+  | { name: 'blueprints' }
+  | { name: 'blueprint'; blueprint: string }
+  | { name: 'deployments' }
+  | { name: 'deployment'; deployment: string }
   | { name: 'settings' }
   | { name: 'list'; apiVersion: string; kind: string }
   | { name: 'create'; apiVersion: string; kind: string }
@@ -45,6 +49,10 @@ function parse(hash: string): Route {
   if (parts[0] === 'apps' && parts[1] === 'jellyfin' && parts.length === 2) return { name: 'jellyfin' };
   if (parts[0] === 'apps' && parts[1] === 'compose' && parts.length === 2) return { name: 'compose' };
   if (parts[0] === 'settings' && parts.length === 1) return { name: 'settings' };
+  if (parts[0] === 'blueprints' && parts.length === 1) return { name: 'blueprints' };
+  if (parts[0] === 'blueprint' && parts.length <= 2) return { name: 'blueprint', blueprint: parts[1] ?? '' };
+  if (parts[0] === 'deployments' && parts.length === 1) return { name: 'deployments' };
+  if (parts[0] === 'deployments' && parts.length === 2) return { name: 'deployment', deployment: parts[1] };
   // ['k', '<encoded-apiVersion-half-1>', '<encoded-apiVersion-half-2>', '<kind>', '<name>?', 'edit'?]
   if (parts[0] === 'k' && parts.length >= 4) {
     // apiVersion is encoded as two segments because it has a single slash.
@@ -74,6 +82,10 @@ export function routeHref(route: Route): string {
   if (route.name === 'jellyfin') return '#/apps/jellyfin';
   if (route.name === 'compose') return '#/apps/compose';
   if (route.name === 'settings') return '#/settings';
+  if (route.name === 'blueprints') return '#/blueprints';
+  if (route.name === 'blueprint') return '#/blueprint' + (route.blueprint ? '/' + encodeURIComponent(route.blueprint) : '');
+  if (route.name === 'deployments') return '#/deployments';
+  if (route.name === 'deployment') return '#/deployments/' + encodeURIComponent(route.deployment);
   const [g, v] = route.apiVersion.split('/');
   const base = `#/k/${encodeURIComponent(g)}/${encodeURIComponent(v)}/${encodeURIComponent(route.kind)}`;
   if (route.name === 'list') return base;

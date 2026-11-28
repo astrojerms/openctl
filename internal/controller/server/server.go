@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	"github.com/openctl/openctl/internal/controller/auth"
+	"github.com/openctl/openctl/internal/controller/blueprints"
 	"github.com/openctl/openctl/internal/controller/manifests"
 	"github.com/openctl/openctl/internal/controller/operations"
 	"github.com/openctl/openctl/internal/controller/overview"
@@ -60,6 +61,10 @@ type Options struct {
 	Dispatcher *operations.Dispatcher
 	// Overview supplies provider-independent persisted inventory and root work.
 	Overview *overview.Store
+	// BlueprintStore saves reusable definitions and immutable deployment snapshots.
+	BlueprintStore *blueprints.Store
+	// ProvisioningRoot is the complete config root for managed SSH/trust files.
+	ProvisioningRoot string
 	// Manifests powers Phase 5 drift detection. Get/List compare observed
 	// state against the stored desired manifest. May be nil — drift just
 	// won't be populated.
@@ -173,6 +178,8 @@ func New(opts Options) (*Server, error) {
 		configHandler.manifestMode = opts.ManifestMode
 	}
 	apiv1.RegisterConfigServiceServer(g, configHandler)
+	apiv1.RegisterProvisioningServiceServer(g, newProvisioningHandler(registry, opts.ProvisioningRoot))
+	apiv1.RegisterBlueprintServiceServer(g, newBlueprintHandler(opts.BlueprintStore, tmpls, resourceHandler, opts.Operations))
 
 	reflection.Register(g)
 

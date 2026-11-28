@@ -20,6 +20,7 @@ import (
 
 	"github.com/openctl/openctl/internal/config"
 	"github.com/openctl/openctl/internal/controller/auth"
+	"github.com/openctl/openctl/internal/controller/blueprints"
 	"github.com/openctl/openctl/internal/controller/instance"
 	"github.com/openctl/openctl/internal/controller/manifests"
 	"github.com/openctl/openctl/internal/controller/operations"
@@ -190,6 +191,10 @@ func runServe(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load controller config: %w", err)
+	}
+	configPaths, err := config.GetPaths()
+	if err != nil {
+		return fmt.Errorf("resolve controller config root: %w", err)
 	}
 
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
@@ -474,22 +479,24 @@ func runServe(args []string) error {
 	sessionStore := auth.NewSessionStore(db)
 
 	opts := server.Options{
-		Listen:        *listen,
-		CertFile:      mat.ServerCertPath,
-		KeyFile:       mat.ServerKeyPath,
-		Registry:      registry,
-		ControllerID:  controllerID,
-		Operations:    opStore,
-		Dispatcher:    dispatcher,
-		Overview:      overview.New(db),
-		Manifests:     manifestStore,
-		Sessions:      sessionStore,
-		DiskMirror:    diskMirror,
-		Repo:          gitRepo,
-		RepoReconcile: repoReconcile,
-		Templates:     buildTemplateRegistry(cfg),
-		GitOpsEnabled: gitOpsEnabled,
-		ManifestMode:  cfg.ManifestMode(),
+		Listen:           *listen,
+		CertFile:         mat.ServerCertPath,
+		KeyFile:          mat.ServerKeyPath,
+		Registry:         registry,
+		ControllerID:     controllerID,
+		Operations:       opStore,
+		Dispatcher:       dispatcher,
+		Overview:         overview.New(db),
+		Manifests:        manifestStore,
+		BlueprintStore:   blueprints.New(db),
+		ProvisioningRoot: configPaths.ConfigDir,
+		Sessions:         sessionStore,
+		DiskMirror:       diskMirror,
+		Repo:             gitRepo,
+		RepoReconcile:    repoReconcile,
+		Templates:        buildTemplateRegistry(cfg),
+		GitOpsEnabled:    gitOpsEnabled,
+		ManifestMode:     cfg.ManifestMode(),
 	}
 	if !*noAuth {
 		opts.Token = token

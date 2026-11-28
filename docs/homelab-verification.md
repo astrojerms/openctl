@@ -302,3 +302,58 @@ Jellyfin workload; the operator explicitly selected **preserve live**. No GPU wa
 released or reassigned. Another node's Intel iGPU is not a substitute for NVIDIA
 acceptance. This run does not certify host-power-loss, NAS interruption, public
 exposure or Kubernetes lifecycle recovery.
+
+## Console onboarding and reusable deployment acceptance
+
+**2026-11-28.** Preserved the existing five-minute reconciler policy and both
+running workloads. Acceptance remained bounded to one disposable Proxmox guest:
+one vCPU, 1024 MiB, 8 GiB, DHCP, no GPU and no public endpoint.
+
+- Inspected the real named-context editor without rewriting live credentials.
+  Focused tests exercised context/credential preservation, restart boundaries,
+  endpoint validation and admin authorization. Actual selected-context placement
+  controls offered observed nodes, templates, image storage and bridges; capacity
+  and image suitability were explicitly reviewed rather than inferred.
+- The console generated a named Ed25519 identity and reserved guest access before
+  provisioning. Private/public files were mode `0600`; preparing access published
+  no known_hosts file. After creation, physical UUID, configured-MAC IPv4 and
+  Ed25519 fingerprint independently agreed over trusted hypervisor SSH. Explicit
+  console review/verification re-inspected the exact identity/IP/fingerprint and
+  exclusively published the private per-guest trust file. Strict guest SSH worked.
+- Saved a Compose blueprint through the actual wizard, rendered typed parameters
+  and created two distinct named snapshots without infrastructure changes.
+  Definition revision changes preserved the first snapshot; the second instance
+  received distinct resource names and a separate trust path. Deleting the
+  definition did not prevent the first immutable snapshot from being applied.
+- Offline backup/restore preserved the new definition/deployment schema, saved
+  resource snapshots, private identity and unverified access record. The restored
+  copy was never started; retained absolute paths were not silently rewritten.
+- Individually previewed/applied the guest, reloaded during its operation and
+  recovered the same request/operation with no restored consent or duplicate
+  request. The application remained unsubmitted until its separate preview and
+  authorization. Both native operations succeeded; grouped status remained
+  operation history, not a fabricated health scan.
+- The guest actually reported Ubuntu 24.04 amd64, Docker CE 29.10.1 and Compose
+  5.8.1. Shipped cloud-init completed with no errors; the existing deprecated
+  string-user warning remained visible. The digest-pinned welcome container and
+  independent HTTP check were ready. Strict SSH returned the selected greeting,
+  and the listener was bound only to guest `127.0.0.1`.
+- Forgetting deployment tracking preserved the running guest and app; HTTP still
+  returned the greeting afterwards. Definition/instance management never became
+  a second mutation engine, bulk Apply or automatic dependency executor.
+- Native cleanup then successfully deleted the task app and VM/disks. Physical
+  inspection found no sandbox and both protected guests still running; saved
+  inventory returned to its original two resources. Only the unchanged,
+  unreferenced task snippet and exact task identity/access records were removed.
+  The original service resumed, private before/saved-intent/post-cleanup backups
+  were retained, and the task browser session/proxy were closed.
+- Verification included affected race-enabled Go packages, 135 guided/recovery
+  frontend tests plus the focused provisioning/deployment components, warning-free
+  Svelte checking, production UI and Linux/Darwin controller builds. Actual
+  light/dark rendering caught and fixed unreadable controls; typed parameter
+  controls have accessible names. The existing Monaco large-chunk warning remains.
+
+**Release limits:** fresh NVIDIA/Jellyfin deployment still requires unused
+hardware or explicit reassignment approval; the operator's **preserve live**
+decision remains in force. This offline-copy drill is not fresh-machine,
+host-power-loss, NAS-interruption or public-exposure recovery certification.

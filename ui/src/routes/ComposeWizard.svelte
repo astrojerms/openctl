@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { stringify } from 'yaml';
   import { discovery, inventoryApi, UnauthorizedError, type DiscoveryContext, type SavedResourceMetadata } from '../lib/api';
-  import { auth } from '../lib/auth';
+  import { auth, canMutate } from '../lib/auth';
   import { canEditDesired, desiredMutationHint } from '../lib/authority';
   import { APP_API, VM_API, REVIEW_KEYS, type DeploymentStep } from '../lib/deployment';
   import { createSavedReview, DeploymentReview, discardSavedReview, failedReviewOperation, loadReviewBinding, readSavedReview, reviewError, type ReviewState, type SavedReview } from '../lib/deploymentReview';
@@ -11,6 +11,10 @@
   import { applicationCheckBadge, applicationChecks, applicationReadiness } from '../lib/detailState';
   import { routeHref } from '../lib/router';
   import DeploymentPreview from '../components/DeploymentPreview.svelte';
+  import PlacementPicker from '../components/PlacementPicker.svelte';
+  import ManagedAccess from '../components/ManagedAccess.svelte';
+  import { blueprints, blueprintFromCompose } from '../lib/blueprints';
+  import type { SSHAccess } from '../lib/provisioning';
 
   let input = composeDefaults();
   let contexts: DiscoveryContext[] = [];
@@ -36,6 +40,12 @@
   let vmRequests = new AbortController();
   let contextRequests = new AbortController();
 
+  let placementValid = false;
+  let accessMode: 'managed' | 'advanced' = 'managed';
+  let preparedAccess: SSHAccess | null = null;
+  let blueprintName = '';
+  let blueprintDescription = '';
+  let savedBlueprint = '';
   onMount(() => { void recovery(); void loadVMs(); void loadContexts(); });
   onDestroy(() => { destroyed = true; requests.abort(); vmRequests.abort(); contextRequests.abort(); engine?.dispose(); });
   function failure(err: unknown): string {
@@ -73,6 +83,16 @@
     finally { if (!destroyed) recoveryLoading = false; }
   }
   function clearConsent() { dedicated = false; trustedKey = false; gates = {}; }
+  function accessModeChanged() {
+    preparedAccess = null; input.sshKey = ''; input.privateKeyFile = ''; input.knownHostsFile = ''; clearConsent();
+  }
+  async function saveBlueprint() {
+    await run(async () => {
+      if ($auth.kind !== 'signed-in' || !$canMutate) throw new Error('An editor or admin session is required to save a blueprint.');
+      const result = await blueprints.create(blueprintName, blueprintDescription, blueprintFromCompose(input), { signal: requests.signal });
+      if (!destroyed) savedBlueprint = result.name;
+    });
+  }
   function changed(value: ReviewState) {
     if (destroyed) return;
     clearConsent();
@@ -94,7 +114,10 @@
       if (!$canEditDesired) throw new Error('Desired changes are not permitted by the current controller authority or role.');
       if (input.createVM) {
         if (loadingContexts || contextError || !contexts.some((context) => context.name === input.context)) throw new Error('Load and explicitly select an active Proxmox context.');
+        if (!placementValid) throw new Error('Observe and select this node, template, storage and bridge, and confirm the source image before preparing a new guest.');
       } else if (loadingVMs || vmError || !vms.some((vm) => vm.metadata.name === input.vmName)) throw new Error('Load saved VM metadata and explicitly select a managed Docker guest. Saved names do not prove readiness.');
+      if (accessMode === 'managed' && (!preparedAccess || preparedAccess.vmName !== input.vmName
+        || preparedAccess.privateKeyFile !== input.privateKeyFile || preparedAccess.knownHostsFile !== input.knownHostsFile)) throw new Error('Prepare or explicitly select managed access for this exact VM first.');
       const declarations = await composeDeployment({ ...input }, { signal: requests.signal });
       if (destroyed) return;
       drafts = declarations;
@@ -188,14 +211,10 @@
           <label>Proxmox context <select bind:value={input.context} required disabled={loadingContexts || !!contextError}><option value="">Select context</option>{#each contexts as context}<option value={context.name}>{context.name}</option>{/each}</select></label>
           {#if loadingContexts}<p role="status">Loading active contexts…</p>{:else if contextError}<p class="error" role="alert">Active contexts unavailable: {contextError}</p>{:else if !contexts.length}<p>No active Proxmox contexts. Configure a provider and restart the controller.</p>{/if}
           <button type="button" on:click={loadContexts} disabled={loadingContexts}>Refresh contexts</button>
-          <label>Proxmox node <input bind:value={input.node} required /></label>
-          <label>Ubuntu 24.04 amd64 template VMID <input type="number" min="1" step="1" bind:value={input.templateVMID} required /></label>
+          <PlacementPicker context={input.context} bind:node={input.node} bind:templateVMID={input.templateVMID} bind:storage={input.storage} bind:bridge={input.bridge} bind:valid={placementValid} />
           <label>VM CPU cores <input type="number" min="1" step="1" bind:value={input.cpuCores} required /></label>
           <label>VM memory (MiB) <input type="number" min="512" step="1" bind:value={input.memoryMiB} required /></label>
           <label>VM OS disk (GiB) <input type="number" min="8" step="1" bind:value={input.diskGiB} required /></label>
-          <label>Storage <input bind:value={input.storage} required /></label>
-          <label>Network bridge <input bind:value={input.bridge} required /></label>
-          <label>Guest SSH public key <textarea bind:value={input.sshKey} required rows="2"></textarea></label>
           <p>Defaults: 2 CPU / 2048 MiB / 16 GiB. Choose host/storage capacity and a disk at least as large as the source template. Preview reserves no capacity. First boot installs supported Docker CE and Compose 5.8.1 automatically on Ubuntu 24.04 amd64. Package-network or cloud-init failures must be inspected, not bypassed.</p>
           <p>New-guest cloud-init requires snippets-enabled Proxmox storage and <code>snippetSSH.hosts</code> for this node in the controller's Proxmox context. Configure a controller-host SSH identity and independently verified hypervisor host key first. The API token alone cannot upload Proxmox snippets.</p>
         {:else}
@@ -205,14 +224,28 @@
           <p>Saved metadata is not Docker or SSH readiness evidence. Only the selected guest is freshly inspected before app admission. Existing guests are never silently resized, bootstrapped or upgraded. Install the supported Docker/Compose version explicitly if preflight rejects it. <a href={routeHref({ name: 'discover' })}>Discover infrastructure</a></p>
         {/if}
         <label>SSH user <input bind:value={input.sshUser} required /></label>
-        <label>Controller-host SSH private key file <input bind:value={input.privateKeyFile} required /></label>
-        <label>Controller-host verified known_hosts file <input bind:value={input.knownHostsFile} required /></label>
-        <p>These are paths on the controller host, not your browser computer. Never enter private keys or credentials. Strict SSH and a fresh guest address gate app admission; a running VM is not proof of bootstrap completion.</p>
+        <label>SSH access setup <select bind:value={accessMode} on:change={accessModeChanged}><option value="managed">Guided controller-managed identity and guest trust</option><option value="advanced">Advanced existing controller-host paths</option></select></label>
+        {#if accessMode === 'managed'}
+          <ManagedAccess vmName={input.vmName} bind:prepared={preparedAccess} bind:publicKey={input.sshKey} bind:privateKeyFile={input.privateKeyFile} bind:knownHostsFile={input.knownHostsFile} />
+          <p>The generated public key is included in a new guest's cloud-init. For an existing guest, explicitly authorize it through independently trusted out-of-band administration. Preparing access never installs a key or proves SSH readiness.</p>
+        {:else}
+          {#if input.createVM}<label>Guest SSH public key <textarea bind:value={input.sshKey} required rows="2"></textarea></label>{/if}
+          <label>Controller-host SSH private key file <input bind:value={input.privateKeyFile} required /></label>
+          <label>Controller-host verified known_hosts file <input bind:value={input.knownHostsFile} required /></label>
+          <p>These are controller-host paths, not browser files. Never enter private key bytes. Strict SSH and a freshly observed guest address gate app admission.</p>
+        {/if}
         <label>Guest loopback port <input type="number" min="1" max="65535" step="1" bind:value={input.port} required /></label>
         <label>Welcome text (non-sensitive) <input bind:value={input.welcomeText} required /></label>
         <p>No public exposure or publishing is created. The app listens on the guest’s loopback interface.</p>
       </fieldset>
-      <button class="primary" disabled={busy || recoveryLoading || !$canEditDesired || (input.createVM ? loadingContexts || !!contextError : loadingVMs || !!vmError)}>Prepare and save deployment review</button>
+      <button class="primary" disabled={busy || recoveryLoading || !$canEditDesired || (input.createVM ? loadingContexts || !!contextError || !placementValid : loadingVMs || !!vmError)}>Prepare and save deployment review</button>
+      <details><summary>Save this workflow as a reusable blueprint</summary>
+        <label>Blueprint name <input bind:value={blueprintName} /></label>
+        <label>Blueprint description <input bind:value={blueprintDescription} /></label>
+        <p>Names and controller SSH/trust paths must be provided separately for every instance. Saving a blueprint never provisions or reuses another guest's trust.</p>
+        <button type="button" on:click={saveBlueprint} disabled={busy || !$canMutate || !blueprintName.trim()}>Save reusable Compose blueprint</button>
+        {#if savedBlueprint}<p>Saved <a href={routeHref({ name: 'blueprint', blueprint: savedBlueprint })}>{savedBlueprint}</a>. Render and name an instance there.</p>{/if}
+      </details>
     </form>
   {:else}
     <ol>{#each declarations as step, i}<li aria-current={i === index ? 'step' : undefined}>{step.title}</li>{/each}</ol>
@@ -221,9 +254,12 @@
       <h3>{index + 1}. {current.title}</h3><pre>{stringify(current.resource)}</pre>
       <aside class="notice" aria-label="Verified guest SSH trust prerequisite">
         <h4>Verified guest SSH trust before application Apply</h4>
-        <p>After VM creation and guest-agent availability, obtain host keys through the trusted Proxmox agent. Run this on the controller host with a NEW known_hosts download path. The download is explicit, exclusive and never overwrites an existing file. No network keyscan, automatic acceptance or trust bypass is performed. An already verified trust file can simply be supplied instead.</p>
-        <pre>{guestTrustCommand(guestName, knownHostsFile)}</pre>
-        <p>If you chose a different parent directory, create it privately first. Keep the selected path <code>{knownHostsFile}</code> consistent with this reviewed app. To change it, discard only the browser review and prepare a fresh review, selecting the already-created guest.</p>
+        <fieldset disabled={busy}><ManagedAccess mode="verify" vmName={guestName} privateKeyFile={typeof target?.privateKeyFile === 'string' ? target.privateKeyFile : ''} {knownHostsFile} onprepared={clearConsent} /></fieldset>
+        <details><summary>Advanced: independently verified controller-host trust file</summary>
+          <p>For advanced paths only, download verified host keys through the trusted Proxmox agent to a NEW controller-host known_hosts path. No network keyscan, automatic acceptance or overwrite is performed.</p>
+          <pre>{guestTrustCommand(guestName, knownHostsFile)}</pre>
+          <p>Keep <code>{knownHostsFile}</code> consistent with this immutable review. To change a path, discard only the browser review and prepare a fresh review using the already-created guest.</p>
+        </details>
         <a href={routeHref({ name: 'detail', apiVersion: VM_API, kind: 'VirtualMachine', resourceName: guestName })} target="_blank" rel="noopener noreferrer">Inspect VM and bootstrap in a separate tab</a>
       </aside>
       {#if state?.saved.steps[index]?.attempt}<p>Saved request: <code>{state.saved.steps[index].attempt?.requestId}</code>. Keep this exact identity when acknowledgement is uncertain.</p>{/if}

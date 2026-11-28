@@ -1,0 +1,55 @@
+syntax = "proto3";
+package openctl.v1;
+import "google/api/annotations.proto";
+option go_package = "github.com/openctl/openctl/pkg/api/v1;apiv1";
+
+// Configuration writes are saved only: never hot-swap active provider authority.
+service ProvisioningService {
+  rpc ListProxmoxContexts(ListProxmoxContextsRequest) returns (ListProxmoxContextsResponse) { option (google.api.http) = { get: "/v1/provisioning/proxmox/contexts" }; }
+  rpc SaveProxmoxContext(SaveProxmoxContextRequest) returns (SaveProxmoxContextResponse) { option (google.api.http) = { post: "/v1/provisioning/proxmox/contexts" body: "*" }; }
+  rpc GetProxmoxPlacement(GetProxmoxPlacementRequest) returns (GetProxmoxPlacementResponse) { option (google.api.http) = { get: "/v1/provisioning/proxmox/placement" }; }
+  rpc ListSSHIdentities(ListSSHIdentitiesRequest) returns (ListSSHIdentitiesResponse) { option (google.api.http) = { get: "/v1/provisioning/ssh/identities" }; }
+  rpc CreateSSHIdentity(CreateSSHIdentityRequest) returns (CreateSSHIdentityResponse) { option (google.api.http) = { post: "/v1/provisioning/ssh/identities" body: "*" }; }
+  rpc ListSSHAccess(ListSSHAccessRequest) returns (ListSSHAccessResponse) { option (google.api.http) = { get: "/v1/provisioning/ssh/access" }; }
+  rpc CreateSSHAccess(CreateSSHAccessRequest) returns (CreateSSHAccessResponse) { option (google.api.http) = { post: "/v1/provisioning/ssh/access" body: "*" }; }
+  rpc ReviewSSHAccess(ReviewSSHAccessRequest) returns (ReviewSSHAccessResponse) { option (google.api.http) = { post: "/v1/provisioning/ssh/access/{id}:review" body: "*" }; }
+  rpc VerifySSHAccess(VerifySSHAccessRequest) returns (VerifySSHAccessResponse) { option (google.api.http) = { post: "/v1/provisioning/ssh/access/{id}:verify" body: "*" }; }
+}
+message ProvisioningSnippetSSH { map<string,string> hosts = 1; string user = 2; string identity_file = 3; string known_hosts_file = 4; }
+message ProxmoxContextConfig {
+  string name = 1; string endpoint = 2; string node = 3; string token_id = 4; bool has_secret = 5;
+  string token_secret_file = 6; string ca_file = 7; bool insecure_skip_verify = 8;
+  ProvisioningSnippetSSH snippet_ssh = 9; bool default_context = 10;
+}
+message ActiveProxmoxContext { string name = 1; string endpoint = 2; bool default_context = 3; }
+message ListProxmoxContextsRequest {}
+message ListProxmoxContextsResponse { repeated ProxmoxContextConfig contexts = 1; repeated ActiveProxmoxContext active_contexts = 2; bool restart_required = 3; string message = 4; }
+message SaveProxmoxContextRequest {
+  string name = 1; string endpoint = 2; string node = 3; string token_id = 4; string token_secret = 5;
+  string token_secret_file = 6; string ca_file = 7; string ca_pem = 8;
+  ProvisioningSnippetSSH snippet_ssh = 9; string known_hosts = 10; bool set_default = 11;
+}
+message SaveProxmoxContextResponse { ProxmoxContextConfig context = 1; bool restart_required = 2; string message = 3; }
+message GetProxmoxPlacementRequest { string context = 1; string node = 2; }
+message PlacementNode { string name = 1; int64 max_cpu = 2; int64 max_memory = 3; int64 free_memory = 4; }
+message PlacementDisk { string device = 1; string volume = 2; string size = 3; }
+message PlacementTemplate { int64 vmid = 1; string name = 2; repeated PlacementDisk disks = 3; }
+message PlacementStorage { string name = 1; string type = 2; int64 total = 3; int64 available = 4; }
+message PlacementBridge { string name = 1; bool active = 2; string address = 3; }
+message BootstrapDiagnostic { string code = 1; bool configured = 2; string message = 3; bool blocking = 4; }
+message GetProxmoxPlacementResponse { string context = 1; string node = 2; repeated PlacementNode nodes = 3; repeated PlacementTemplate templates = 4; repeated PlacementStorage storages = 5; repeated PlacementBridge bridges = 6; repeated BootstrapDiagnostic diagnostics = 7; }
+message SSHIdentity { string name = 1; string public_key = 2; string private_key_file = 3; }
+message ListSSHIdentitiesRequest {}
+message ListSSHIdentitiesResponse { repeated SSHIdentity identities = 1; }
+message CreateSSHIdentityRequest { string name = 1; }
+message CreateSSHIdentityResponse { SSHIdentity identity = 1; }
+// Saved verified state is a trust binding, not fresh guest readiness.
+message SSHAccess { string id = 1; string vm_name = 2; string identity_name = 3; string public_key = 4; string private_key_file = 5; string known_hosts_file = 6; string state = 7; string vm_identity = 8; string ip = 9; string key_fingerprint = 10; }
+message ListSSHAccessRequest { string vm_name = 1; }
+message ListSSHAccessResponse { repeated SSHAccess access = 1; }
+message CreateSSHAccessRequest { string identity_name = 1; string vm_name = 2; }
+message CreateSSHAccessResponse { SSHAccess access = 1; }
+message ReviewSSHAccessRequest { string id = 1; }
+message ReviewSSHAccessResponse { SSHAccess access = 1; string vm_identity = 2; string ip = 3; string key_fingerprint = 4; }
+message VerifySSHAccessRequest { string id = 1; string expected_vm_identity = 2; string expected_key_fingerprint = 3; string expected_ip = 4; }
+message VerifySSHAccessResponse { SSHAccess access = 1; }

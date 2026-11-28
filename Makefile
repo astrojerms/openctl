@@ -240,7 +240,7 @@ generate:
 		--go_out=pkg/api/v1 --go_opt=paths=source_relative \
 		--go-grpc_out=pkg/api/v1 --go-grpc_opt=paths=source_relative \
 		--grpc-gateway_out=pkg/api/v1 --grpc-gateway_opt=paths=source_relative \
-		pkg/api/v1/api.proto
+		$(wildcard pkg/api/v1/*.proto)
 
 # Modernize code using latest Go idioms
 modernize:

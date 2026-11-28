@@ -40,7 +40,7 @@ func New(config *protocol.ProviderConfig) (*Handler, error) {
 		return nil, fmt.Errorf("proxmox handler: %w", err)
 	}
 	if config.SnippetSSH != nil {
-		c.SetSnippetSSH(config.SnippetSSH.Hosts, config.SnippetSSH.User, config.SnippetSSH.IdentityFile)
+		c.SetSnippetSSH(config.SnippetSSH.Hosts, config.SnippetSSH.User, config.SnippetSSH.IdentityFile, config.SnippetSSH.KnownHostsFile)
 	}
 	return &Handler{
 		config: config,

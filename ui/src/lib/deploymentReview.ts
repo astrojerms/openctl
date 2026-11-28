@@ -433,7 +433,8 @@ export class DeploymentReview {
     const preview = this.state.preview;
     if (!this.options.canApply()) throw new Error('The running controller authority or your role does not permit Apply. Observation and downloads remain available.');
     if (!preview || !this.state.verified || this.planBaseline === null) throw new Error('Refresh the preview and confirm this review before submitting.');
-    const needsTrustedKey = this.profile === 'jellyfin' || this.step.resource.apiVersion === APP_API;
+    const vmStep = this.step.resource.apiVersion === VM_API && this.step.resource.kind === 'VirtualMachine';
+    const needsTrustedKey = this.step.resource.apiVersion === APP_API || (this.profile === 'jellyfin' && !vmStep);
     if (!consent.dedicated || (needsTrustedKey && !consent.trustedKey) || (this.state.saved.steps.some((step) => step.resource.kind === 'TunnelRoute') && !consent.publicExposure)
       || (preview.requiredGates ?? []).some((gate) => !consent.gates[gate])) throw new Error('Confirm the dedicated guest, verified SSH host key, public exposure and every required gate again before Apply.');
     const reviewedBaseline = this.planBaseline;
