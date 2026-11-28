@@ -8,6 +8,7 @@
   export let onVerify: () => void | Promise<void>;
   export let onReviewNew: () => void | Promise<void>;
   export let onInspect: ((id: string) => void) | undefined = undefined;
+  export let canReviewNew = true;
   $: terminal = !!state.operation && ['succeeded', 'failed', 'interrupted', 'canceled'].includes(state.operation.status);
   function inspect() {
     const attempt = state.attempt;
@@ -27,7 +28,7 @@
           {#if state.attempt.operationId}
             <button type="button" on:click={inspect} disabled={!!state.busy}>Inspect Apply operation</button>
           {/if}
-          {#if terminal && !state.reviewingNew}
+          {#if terminal && !state.reviewingNew && canReviewNew}
             <button type="button" on:click={onReviewNew} disabled={!!state.busy}>Review new Apply</button>
           {/if}
         {:else if state.error}

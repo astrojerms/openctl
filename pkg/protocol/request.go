@@ -32,9 +32,10 @@ type ProviderConfig struct {
 
 // SnippetSSHConfig configures SSH uploads to explicitly mapped Proxmox nodes.
 type SnippetSSHConfig struct {
-	Hosts        map[string]string `json:"hosts" yaml:"hosts"`
-	User         string            `json:"user,omitempty" yaml:"user,omitempty"`
-	IdentityFile string            `json:"identityFile,omitempty" yaml:"identityFile,omitempty"`
+	Hosts          map[string]string `json:"hosts" yaml:"hosts"`
+	User           string            `json:"user,omitempty" yaml:"user,omitempty"`
+	IdentityFile   string            `json:"identityFile,omitempty" yaml:"identityFile,omitempty"`
+	KnownHostsFile string            `json:"knownHostsFile,omitempty" yaml:"knownHostsFile,omitempty"`
 }
 
 // Action constants

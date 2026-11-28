@@ -56,13 +56,14 @@ func (e *APIError) HTTPStatusCode() int { return e.StatusCode }
 
 // Client is a Proxmox API client
 type Client struct {
-	endpoint               string
-	tokenID                string
-	tokenSecret            string
-	httpClient             *http.Client
-	snippetSSHHosts        map[string]string
-	snippetSSHUser         string
-	snippetSSHIdentityFile string
+	endpoint                 string
+	tokenID                  string
+	tokenSecret              string
+	httpClient               *http.Client
+	snippetSSHHosts          map[string]string
+	snippetSSHUser           string
+	snippetSSHIdentityFile   string
+	snippetSSHKnownHostsFile string
 }
 
 // TLSOptions configures certificate verification for a Proxmox HTTPS endpoint.
@@ -74,27 +75,36 @@ type TLSOptions struct {
 	InsecureSkipVerify bool
 }
 
-// New creates a Proxmox client with API token authentication and verified HTTPS.
-// Endpoint and trust configuration are validated before any network request.
-func New(endpoint, tokenID, tokenSecret string, options TLSOptions) (*Client, error) {
+// ValidateEndpoint applies the same startup checks used by New without opening
+// files or contacting a provider. Console saves must not persist a fatal URL.
+func ValidateEndpoint(endpoint string) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Opaque != "" {
-		return nil, errors.New("proxmox endpoint must be an absolute HTTPS URL")
+		return errors.New("proxmox endpoint must be an absolute HTTPS URL")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(endpoint, "#") {
-		return nil, errors.New("proxmox endpoint must not contain credentials, a query, or a fragment")
+		return errors.New("proxmox endpoint must not contain credentials, a query, or a fragment")
 	}
 	if strings.HasSuffix(u.Host, ":") {
-		return nil, errors.New("proxmox endpoint has an invalid port")
+		return errors.New("proxmox endpoint has an invalid port")
 	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil || n < 1 || n > 65535 {
-			return nil, errors.New("proxmox endpoint has an invalid port")
+			return errors.New("proxmox endpoint has an invalid port")
 		}
 	}
 	if strings.HasPrefix(u.Host, "[") && net.ParseIP(u.Hostname()) == nil {
-		return nil, errors.New("proxmox endpoint has an invalid IP address")
+		return errors.New("proxmox endpoint has an invalid IP address")
+	}
+	return nil
+}
+
+// New creates a Proxmox client with API token authentication and verified HTTPS.
+// Endpoint and trust configuration are validated before any network request.
+func New(endpoint, tokenID, tokenSecret string, options TLSOptions) (*Client, error) {
+	if err := ValidateEndpoint(endpoint); err != nil {
+		return nil, err
 	}
 	if options.CAFile != "" && options.InsecureSkipVerify {
 		return nil, errors.New("proxmox CA file and insecure certificate verification are mutually exclusive")
@@ -193,10 +203,12 @@ func (c *Client) ListNodes(ctx context.Context) ([]*Node, error) {
 // NodeStorage is a storage pool available on a node, as returned by
 // /nodes/<node>/storage.
 type NodeStorage struct {
-	Storage string `json:"storage"` // storage ID (e.g. "local-lvm")
-	Type    string `json:"type"`    // backend type (e.g. "lvmthin", "dir")
-	Content string `json:"content"` // comma-separated content types (e.g. "images,rootdir")
-	Active  int    `json:"active"`  // 1 when the storage is online
+	Storage   string `json:"storage"` // storage ID (e.g. "local-lvm")
+	Type      string `json:"type"`    // backend type (e.g. "lvmthin", "dir")
+	Content   string `json:"content"` // comma-separated content types (e.g. "images,rootdir")
+	Active    int    `json:"active"`  // 1 when the storage is online
+	Total     int64  `json:"total"`
+	Available int64  `json:"avail"`
 }
 
 // ListNodeStorages returns the storage pools configured on a node. Used to
@@ -261,8 +273,9 @@ func PickSnippetsStorage(storages []*NodeStorage, preferred string) (storage str
 // NodeBridge is a network bridge on a node, as returned by
 // /nodes/<node>/network?type=bridge.
 type NodeBridge struct {
-	Iface  string `json:"iface"`  // interface name (e.g. "vmbr0")
-	Active int    `json:"active"` // 1 when the bridge is up
+	Iface   string `json:"iface"`  // interface name (e.g. "vmbr0")
+	Active  int    `json:"active"` // 1 when the bridge is up
+	Address string `json:"address"`
 }
 
 // ListNodeBridges returns the network bridges configured on a node. Used to

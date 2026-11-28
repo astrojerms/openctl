@@ -1,0 +1,75 @@
+syntax = "proto3";
+package openctl.v1;
+import "google/protobuf/struct.proto";
+import "google/api/annotations.proto";
+import "api.proto";
+option go_package = "github.com/openctl/openctl/pkg/api/v1;apiv1";
+
+service BlueprintService {
+  rpc ListBlueprints(ListBlueprintsRequest) returns (ListBlueprintsResponse) { option (google.api.http) = { get: "/v1/blueprints" }; }
+  rpc GetBlueprint(GetBlueprintRequest) returns (Blueprint) { option (google.api.http) = { get: "/v1/blueprints/{name}" }; }
+  rpc CreateBlueprint(CreateBlueprintRequest) returns (Blueprint) { option (google.api.http) = { post: "/v1/blueprints" body: "*" }; }
+  rpc UpdateBlueprint(UpdateBlueprintRequest) returns (Blueprint) { option (google.api.http) = { put: "/v1/blueprints/{name}" body: "*" }; }
+  rpc DeleteBlueprint(DeleteBlueprintRequest) returns (DeleteBlueprintResponse) { option (google.api.http) = { delete: "/v1/blueprints/{name}" }; }
+  rpc RenderBlueprint(RenderBlueprintRequest) returns (RenderBlueprintResponse) { option (google.api.http) = { post: "/v1/blueprints/{name}:render" body: "*" }; }
+  rpc ListDeployments(ListDeploymentsRequest) returns (ListDeploymentsResponse) { option (google.api.http) = { get: "/v1/deployments" }; }
+  rpc GetDeployment(GetDeploymentRequest) returns (Deployment) { option (google.api.http) = { get: "/v1/deployments/{name}" }; }
+  rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment) { option (google.api.http) = { post: "/v1/deployments" body: "*" }; }
+  rpc DeleteDeployment(DeleteDeploymentRequest) returns (DeleteDeploymentResponse) { option (google.api.http) = { delete: "/v1/deployments/{name}" }; }
+  rpc PreviewDeploymentStep(PreviewDeploymentStepRequest) returns (PreviewDeploymentStepResponse) { option (google.api.http) = { post: "/v1/deployments/{name}/steps/{id}:preview" body: "*" }; }
+  rpc ApplyDeploymentStep(ApplyDeploymentStepRequest) returns (ApplyResponse) { option (google.api.http) = { post: "/v1/deployments/{name}/steps/{id}:apply" body: "*" }; }
+}
+message Blueprint {
+  string name = 1;
+  string description = 2;
+  string revision = 3;
+  google.protobuf.Struct definition = 4;
+  string created_at = 5;
+  string updated_at = 6;
+}
+message ListBlueprintsRequest {}
+message ListBlueprintsResponse { repeated Blueprint blueprints = 1; }
+message GetBlueprintRequest { string name = 1; }
+message CreateBlueprintRequest { string name = 1; string description = 2; google.protobuf.Struct definition = 3; }
+message UpdateBlueprintRequest { string name = 1; string description = 2; google.protobuf.Struct definition = 3; string expected_revision = 4; }
+message DeleteBlueprintRequest { string name = 1; string expected_revision = 2; }
+message DeleteBlueprintResponse {}
+message RenderBlueprintRequest { string name = 1; google.protobuf.Struct parameters = 2; string expected_revision = 3; }
+message RenderBlueprintResponse { string blueprint_revision = 1; google.protobuf.Struct parameters = 2; repeated DeploymentStep steps = 3; }
+// Everything here is saved declaration/history, never a live health assertion.
+message Deployment {
+  string name = 1;
+  string blueprint_name = 2;
+  string blueprint_revision = 3;
+  google.protobuf.Struct parameters = 4;
+  repeated DeploymentStep steps = 5;
+  string created_at = 6;
+}
+message DeploymentStep {
+  string id = 1;
+  string title = 2;
+  bool create_only = 3;
+  Resource resource = 4;
+  string intent_revision = 5;
+  repeated DeploymentAttempt attempts = 6;
+}
+message DeploymentAttempt {
+  string request_id = 1;
+  string actor = 2;
+  bool allow_destructive = 3;
+  bool i_know_this_breaks_the_cluster = 4;
+  string associated_at = 5;
+  // unknown means associated before native acceptance; pruned is not failure.
+  string recovery_status = 6;
+  Operation operation = 7;
+  string operation_id = 8;
+}
+message ListDeploymentsRequest {}
+message ListDeploymentsResponse { repeated Deployment deployments = 1; }
+message GetDeploymentRequest { string name = 1; }
+message CreateDeploymentRequest { string name = 1; string blueprint_name = 2; string expected_blueprint_revision = 3; google.protobuf.Struct parameters = 4; }
+message DeleteDeploymentRequest { string name = 1; bool confirm_record_only = 2; }
+message DeleteDeploymentResponse {}
+message PreviewDeploymentStepRequest { string name = 1; string id = 2; }
+message PreviewDeploymentStepResponse { Resource resource = 1; string intent_revision = 2; DryRunApplyResponse preview = 3; bool create_only = 4; }
+message ApplyDeploymentStepRequest { string name = 1; string id = 2; string request_id = 3; string expected_intent_revision = 4; bool allow_destructive = 5; bool i_know_this_breaks_the_cluster = 6; }

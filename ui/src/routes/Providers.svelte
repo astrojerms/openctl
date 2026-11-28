@@ -5,6 +5,7 @@
   import { providersApi, UnauthorizedError, type ProviderEntry } from '../lib/api';
   import { auth } from '../lib/auth';
   import { routeHref } from '../lib/router';
+  import ProxmoxSetup from '../components/ProxmoxSetup.svelte';
 
   $: isAdmin = $auth.kind === 'signed-in' && (!$auth.me.role || $auth.me.role === 'admin');
   let entries: ProviderEntry[] = [];
@@ -19,7 +20,9 @@
   let editRevision = 0;
   let loadRevision = 0;
   let active = true;
-  const controller = new AbortController();
+  let controller = new AbortController();
+  let mounted = false;
+  let authority = '';
 
   function emptyForm() {
     return { name: '', endpoint: '', tokenId: '', tokenSecret: '', caFile: '', insecureSkipVerify: false };
@@ -35,7 +38,19 @@
     saveError = '';
   }
   const unsubscribe = auth.subscribe((state) => {
-    if (state.kind !== 'signed-in' || (state.me.role && state.me.role !== 'admin')) closeForm();
+    const next = state.kind === 'signed-in' ? JSON.stringify([state.me.principalId, state.me.sessionId, state.me.role]) : state.kind;
+    if (next === authority) return;
+    authority = next;
+    closeForm();
+    loadRevision++;
+    controller.abort();
+    controller = new AbortController();
+    entries = [];
+    restartMessage = '';
+    saving = false;
+    deleting = '';
+    loading = state.kind === 'signed-in';
+    if (mounted && state.kind === 'signed-in') void refresh();
   });
   function unauthorized(error: unknown) {
     if (!(error instanceof UnauthorizedError)) return false;
@@ -50,17 +65,18 @@
     try {
       const response = await providersApi.list({ signal: controller.signal });
       if (!active || revision !== loadRevision) return;
-      entries = (response.providers ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+      entries = (response.providers ?? []).filter((entry) => entry.name !== 'proxmox').sort((a, b) => a.name.localeCompare(b.name));
     } catch (error) {
       if (!active || revision !== loadRevision || unauthorized(error)) return;
-      loadError = error instanceof Error ? error.message : String(error);
+      loadError = 'Provider configuration is unavailable. Reload this page to try again.';
     } finally {
       if (active && revision === loadRevision) loading = false;
     }
   }
-  onMount(() => { void refresh(); });
+  onMount(() => { mounted = true; if (get(auth).kind === 'signed-in') void refresh(); });
   onDestroy(() => {
     active = false;
+    mounted = false;
     controller.abort();
     unsubscribe();
     closeForm();
@@ -73,7 +89,7 @@
     editing = '__new__';
   }
   function openEdit(entry: ProviderEntry) {
-    if (!canAdminister() || saving || deleting) return;
+    if (!canAdminister() || saving || deleting || entry.name === 'proxmox') return;
     closeForm();
     editing = entry.name;
     form = {
@@ -83,19 +99,10 @@
   }
   async function save() {
     if (!canAdminister() || saving || deleting || !editing) return;
-    if (!form.name) { saveError = 'Name is required.'; return; }
-    if (form.caFile && form.insecureSkipVerify) {
-      saveError = 'Choose a CA file or explicit insecure verification, not both.';
+    if (!form.name.trim()) { saveError = 'Name is required.'; return; }
+    if (form.name.trim().toLowerCase() === 'proxmox') {
+      saveError = 'Use the named Proxmox context setup above instead.';
       return;
-    }
-    if (form.name === 'proxmox') {
-      try {
-        const endpoint = new URL(form.endpoint);
-        if (endpoint.protocol !== 'https:' || !endpoint.hostname || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error();
-      } catch {
-        saveError = 'Proxmox requires an HTTPS endpoint without embedded credentials, query or fragment.';
-        return;
-      }
     }
     const request = { ...form };
     const revision = editRevision;
@@ -104,31 +111,35 @@
     try {
       await providersApi.upsert(request, { signal: controller.signal });
       if (!active || revision !== editRevision || !canAdminister()) return;
+      saving = false;
       restartMessage = 'Provider configuration saved. Restart the controller before testing or discovering with these credentials and trust settings.';
       closeForm();
       await refresh();
     } catch (error) {
       if (!active || revision !== editRevision || unauthorized(error)) return;
-      saveError = error instanceof Error ? error.message : String(error);
+      form.tokenSecret = '';
+      saveError = 'Provider configuration could not be saved. Reload saved configuration before retrying.';
     } finally {
-      if (active) saving = false;
+      if (active && revision === editRevision) saving = false;
     }
   }
   async function del(name: string) {
     if (!canAdminister() || saving || deleting) return;
     if (!confirm(`Delete provider ${name} from config.yaml?`) || !canAdminister()) return;
+    const revision = editRevision;
     deleting = name;
     try {
       await providersApi.delete(name, { signal: controller.signal });
-      if (!active || !canAdminister()) return;
+      if (!active || revision !== editRevision || !canAdminister()) return;
       restartMessage = 'Provider configuration removed. Restart the controller to update its active providers.';
+      deleting = '';
       closeForm();
       await refresh();
     } catch (error) {
-      if (!active || unauthorized(error)) return;
-      loadError = error instanceof Error ? error.message : String(error);
+      if (!active || revision !== editRevision || unauthorized(error)) return;
+      loadError = 'Provider removal was not confirmed. Reload saved configuration before retrying.';
     } finally {
-      if (active) deleting = '';
+      if (active && revision === editRevision) deleting = '';
     }
   }
 </script>
@@ -137,13 +148,13 @@
   <header>
     <div>
       <h2>Provider Credentials</h2>
-      <p class="lede">Edit provider endpoints and API tokens in <code>~/.openctl/config.yaml</code>.</p>
+      <p class="lede">Configure named Proxmox contexts and other provider credentials on the controller.</p>
     </div>
     {#if isAdmin}<button class="primary" on:click={openNew} disabled={saving || !!deleting}>+ Add provider</button>{/if}
   </header>
 
   <p class="muted">Configuration changes require a controller restart. Credential hot reload is intentionally disabled because changing live provider identities is unsafe. Discovery uses the currently running configuration.</p>
-  <p class="muted">Native Proxmox requires HTTPS and verifies the server certificate and hostname by default. For a private CA, install its PEM bundle on the controller host and set its path below. Changing trust does not test the endpoint or hot-reload existing connections.</p>
+  <ProxmoxSetup />
   <p><a class="link" href={routeHref({ name: 'discover' })}>Test connections and discover Proxmox VMs →</a></p>
   {#if restartMessage}<p role="status">{restartMessage}</p>{/if}
   {#if !isAdmin}<p class="muted">Provider configuration requires an admin role.</p>{/if}
@@ -154,7 +165,7 @@
     <p class="err">{loadError}</p>
   {:else}
     {#if entries.length === 0}
-      <p class="muted">No providers configured yet. Click <strong>Add provider</strong> to configure one.</p>
+      <p class="muted">No other providers configured. Use <strong>Add provider</strong> for providers other than Proxmox.</p>
     {:else}
       <div class="table-scroll">
       <table>
@@ -186,11 +197,7 @@
                 {/if}
               </td>
               <td>
-                {#if e.name === 'proxmox'}
-                  {#if e.insecureSkipVerify}<strong class="err">Verification disabled — insecure</strong>
-                  {:else if e.caFile}<span title={e.caFile}>System roots + CA file: <code>{e.caFile}</code></span>
-                  {:else}System roots + hostname verification{/if}
-                {:else}Provider-specific{/if}
+                Provider-specific
               </td>
               <td class="right">
                 {#if isAdmin}
@@ -213,11 +220,11 @@
           <input
             id="prov-name"
             type="text"
-            placeholder="proxmox"
+            placeholder="provider-name"
             bind:value={form.name}
             disabled={editing !== '__new__'}
           />
-          <p class="hint">Matches the provider prefix in resource apiVersions (e.g. <code>proxmox</code> for <code>proxmox.openctl.io/v1</code>).</p>
+          <p class="hint">Matches the provider prefix in resource apiVersions. For Proxmox, use named context setup above.</p>
         </div>
         <div class="row">
           <label for="prov-endpoint">Endpoint</label>
@@ -250,20 +257,6 @@
             Stored inline in <code>config.yaml</code>. For file-backed secrets, edit the config manually with <code>tokenSecretFile:</code>.
           </p>
         </div>
-        {#if form.name === 'proxmox'}
-          <div class="row">
-            <label for="prov-ca-file">CA bundle file (controller host)</label>
-            <input id="prov-ca-file" type="text" bind:value={form.caFile} placeholder="/etc/openctl/proxmox-ca.pem" />
-            <p class="hint">PEM trust bundle, read by the controller/plugin at startup. Obtain and verify it out of band; this is not a browser file upload. Empty uses system trust.</p>
-          </div>
-          <label>
-            <input id="prov-insecure" type="checkbox" bind:checked={form.insecureSkipVerify} />
-            Disable certificate verification (insecure HTTPS only)
-          </label>
-          {#if form.insecureSkipVerify}
-            <p class="err" role="alert">Certificate and hostname verification are disabled. An impersonated Proxmox server can steal API credentials and control infrastructure. Prefer a verified CA bundle. Plain HTTP is never allowed.</p>
-          {/if}
-        {/if}
         {#if saveError}
           <p class="err">{saveError}</p>
         {/if}

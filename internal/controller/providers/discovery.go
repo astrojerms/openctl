@@ -39,3 +39,46 @@ type IdentityManager interface {
 	ReleaseIdentity(ctx context.Context, name string) error
 	ConfirmIdentity(ctx context.Context, manifest *protocol.Resource, identity string) error
 }
+
+// ProvisioningInspector exposes selected-context placement and fenced guest trust.
+type ProvisioningInspector interface {
+	Placement(ctx context.Context, contextName, node string) (*Placement, error)
+	InspectGuestSSH(ctx context.Context, name string) (*GuestSSHTrust, error)
+}
+
+type Placement struct {
+	Context     string
+	Node        string
+	Nodes       []PlacementNode
+	Templates   []PlacementTemplate
+	Storages    []PlacementStorage
+	Bridges     []PlacementBridge
+	Diagnostics []BootstrapDiagnostic
+}
+
+type PlacementNode struct {
+	Name                          string
+	MaxCPU, MaxMemory, FreeMemory int64
+}
+type PlacementDisk struct{ Device, Volume, Size string }
+type PlacementTemplate struct {
+	VMID  int64
+	Name  string
+	Disks []PlacementDisk
+}
+type PlacementStorage struct {
+	Name, Type       string
+	Total, Available int64
+}
+type PlacementBridge struct {
+	Name    string
+	Active  bool
+	Address string
+}
+type BootstrapDiagnostic struct {
+	Code       string
+	Configured bool
+	Message    string
+	Blocking   bool
+}
+type GuestSSHTrust struct{ VMIdentity, IP, KeyFingerprint, KnownHosts string }

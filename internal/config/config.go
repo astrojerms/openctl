@@ -432,6 +432,11 @@ func (c *Config) GetProviderConfig(providerName, contextName string) (*protocol.
 			return nil, fmt.Errorf("resolve snippet SSH identity file: %w", err)
 		}
 		snippetSSH.IdentityFile = identityFile
+		knownHostsFile, err := ExpandPath(snippetSSH.KnownHostsFile)
+		if err != nil {
+			return nil, fmt.Errorf("resolve snippet SSH known hosts file: %w", err)
+		}
+		snippetSSH.KnownHostsFile = knownHostsFile
 		cfg.SnippetSSH = &snippetSSH
 	}
 

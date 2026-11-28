@@ -311,18 +311,30 @@ For CLI application logs and typed runtime actions, see
    a clean **Ubuntu 24.04 amd64 cloud-init template**, snippets-enabled storage
    and verified bootstrap SSH as described above. The template disk cannot
    be shrunk by cloning.
-3. Open **Deploy application**, explicitly select the context, node and template
-   VMID, and choose capacity. Ordinary guest defaults are **2 vCPU / 2048 MiB /
-   16 GiB**; the minimum disk is 8 GiB. Supply a guest public key. Enter the
-   matching private-key path and a **new per-guest known_hosts path** on the
-   controller host before preparing the review. Never put key contents in the browser.
+3. Open **Deploy application** and select the intended active context. Choose
+   observed node, template, image storage and bridge entries; explicitly confirm
+   the source is a clean Ubuntu 24.04 amd64 cloud-init image. Names are not OS or
+   architecture evidence, and observed free capacity is not a reservation.
+   Ordinary guest defaults are **2 vCPU / 2048 MiB / 16 GiB**; the minimum disk is
+   8 GiB. In guided SSH setup, generate/select a controller identity and prepare
+   access for this exact VM name. Its public key enters new-guest cloud-init;
+   its private key stays on the controller. Existing guests need separate,
+   independently trusted public-key authorization. Advanced controller-host
+   paths remain available; never paste private key bytes.
 4. Prepare the review. Inspect the rendered `docker-host-vm` declaration and
    explicitly authorize the VM step. First boot installs Docker CE and
    checksum-verified **Compose 5.8.1**, without a GPU, NAS, manual Compose upgrade
    or acceptance-only script. Inspect cloud-init errors rather than treating
    a running VM as proof that installation finished.
-5. Once the guest is running with a unique agent-observed IPv4, run this command
-   **on the controller host**, using a new destination file:
+5. Once the guest exists with a unique agent-observed IPv4, use **Review guest
+   host key** in the prepared review. Compare the physical VM identity, IP and
+   SSH fingerprint, explicitly confirm them, then **Verify and save guest host
+   key**. Verification re-inspects that exact identity/IP/fingerprint and
+   exclusively publishes the reserved private known_hosts file. Saved access
+   state alone is not current guest or SSH readiness.
+
+   For advanced paths, the independently reviewed native download is still
+   available **on the controller host**, using a new destination:
 
    ```sh
    openctl ctl action run VirtualMachine YOUR_VM ssh-host-keys \
@@ -330,10 +342,8 @@ For CLI application logs and typed runtime actions, see
      --download "$HOME/.ssh/YOUR_VM.known_hosts"
    ```
 
-   This reads the actual guest Ed25519 host key through the verified Proxmox
-   guest-agent channel, bound to the recorded VM identity and fresh address.
-   It never auto-enrolls trust or weakens SSH checks. Inspect failures; do not
-   substitute a key scan. The private download is mode `0600` and never overwrites.
+   Both paths read the actual guest key through verified Proxmox HTTPS/QGA,
+   never a network keyscan or trust bypass. Neither overwrites unrelated trust.
 6. Select **Preview next resource**. Keep the same controller-host key and
    known_hosts paths, inspect the rendered `compose-application` step, explicitly
    confirm trust and authorize Apply. Bootstrap, strict SSH and address checks
@@ -350,6 +360,30 @@ can be downloaded as YAML or a ZIP. Downloads are not Apply authorization or
 recovery tokens. Reloading requires explicit recovery of the original request;
 it never silently retries. Failure does not delete or roll back the guest.
 Delete the application before deleting its guest when cleaning up.
+
+### Reuse a workflow without a global plan
+
+Use **Save this workflow as a reusable blueprint** in the Compose form, or
+**Blueprints → Create blueprint**. Render typed parameters and review the
+snapshots before saving a named deployment. Give each instance distinct resource
+names and its own SSH/trust binding; the Compose starter offers a managed access
+helper. Saving and rendering never create infrastructure.
+
+In **Deployments**, preview and authorize one resource at a time, provisioning
+upstream guests before dependent applications. Grouped operation history is not
+live health; inspect individual resources for current readiness. Reload only
+restores recovery metadata. Unknown requests require their exact original key,
+actor, immutable intent and freshly authorized historical flags; pruned/accepted
+requests cannot become a new replay. Later changes use each resource's editor.
+Definition edits do not change existing snapshots, and forgetting a deployment
+preserves its resources.
+
+Back up the controller before relying on saved intent. Its SQLite snapshot
+includes definitions, named deployments and attempt associations; managed
+identities/access records live under the selected config root's `ssh/`, and
+console-published public trust lives under `provisioning/`. Offline root backups
+include these files. Retained absolute paths must be reviewed on relocation;
+external token/SSH files and guest/NAS data still need separate backups.
 
 ## Write a cluster manifest
 

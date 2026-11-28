@@ -33,7 +33,7 @@ func TestUploadSnippetRejectsUnsafeInputs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c.SetSnippetSSH(map[string]string{"pve": tc.host}, tc.user, "")
+			c.SetSnippetSSH(map[string]string{"pve": tc.host}, tc.user, "", "")
 			if err := c.UploadSnippet(context.Background(), "pve", tc.storage, tc.filename, "secret"); err == nil {
 				t.Fatal("unsafe input accepted")
 			}
@@ -47,7 +47,7 @@ func TestUploadSnippetRequiresExplicitNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	hosts := map[string]string{"pve1": "node1"}
-	c.SetSnippetSSH(hosts, "", "")
+	c.SetSnippetSSH(hosts, "", "", "")
 	hosts["pve2"] = "node2"
 	if err := c.UploadSnippet(context.Background(), "pve2", "local", "vm.yaml", "secret"); err == nil || !strings.Contains(err.Error(), "snippetSSH.hosts") {
 		t.Fatalf("missing explicit mapping should require configuration, got %v", err)
@@ -183,4 +183,52 @@ func TestSnippetRemoteDoesNotWriteIntoDestinationDirectory(t *testing.T) {
 		t.Fatalf("destination directory modified: %v, %v", entries, err)
 	}
 	assertNoSnippetTemps(t, dir)
+}
+
+func TestSnippetSSHKnownHostsOption(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX shell")
+	}
+	dir := t.TempDir()
+	capture := filepath.Join(dir, "arguments")
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SNIPPET_ARGS\"\ncat >/dev/null\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SNIPPET_ARGS", capture)
+	c, err := New("https://unused.invalid", "", "", TLSOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", filepath.Join(dir, "known hosts")} {
+		c.SetSnippetSSH(map[string]string{"pve": "node"}, "root", "", path)
+		if err := c.UploadSnippet(context.Background(), "pve", "local", "vm.yaml", "content"); err != nil {
+			t.Fatal(err)
+		}
+		args, err := os.ReadFile(capture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(args), "StrictHostKeyChecking=yes\n") {
+			t.Fatal("strict host key checking lost")
+		}
+		if path == "" && strings.Contains(string(args), "UserKnownHostsFile=") {
+			t.Fatal("empty configuration overrides OpenSSH defaults")
+		}
+		if path != "" && !strings.Contains(string(args), "UserKnownHostsFile=\""+path+"\"\n") {
+			t.Fatalf("explicit known_hosts option missing: %s", args)
+		}
+		if path != "" && (!strings.Contains(string(args), "GlobalKnownHostsFile=/dev/null\n") || !strings.Contains(string(args), "KnownHostsCommand=none\n")) {
+			t.Fatal("explicit trust file permits another host-key authority")
+		}
+		if path == "" && (strings.Contains(string(args), "GlobalKnownHostsFile=") || strings.Contains(string(args), "KnownHostsCommand=")) {
+			t.Fatal("empty configuration overrides advanced OpenSSH trust defaults")
+		}
+	}
+	for _, path := range []string{"bad\npath", "bad\"path", "bad\\path", "bad\x00path"} {
+		c.SetSnippetSSH(map[string]string{"pve": "node"}, "root", "", path)
+		if err := c.UploadSnippet(context.Background(), "pve", "local", "vm.yaml", "content"); err == nil {
+			t.Fatalf("unsafe file option accepted: %q", path)
+		}
+	}
 }

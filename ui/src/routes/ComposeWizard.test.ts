@@ -8,6 +8,7 @@ import { auth } from '../lib/auth';
 import { recordAuthority, resetAuthority } from '../lib/authority';
 import { APP_API, VM_API, REVIEW_KEYS } from '../lib/deployment';
 import { createSavedReview } from '../lib/deploymentReview';
+import { provisioning } from '../lib/provisioning';
 
 vi.mock('../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof ControllerAPI>();
@@ -39,6 +40,10 @@ beforeEach(() => {
   vi.spyOn(session, 'whoami').mockResolvedValue({ userId: 'operator', principalId: 'operator', sessionId: 'session', role: 'admin' });
   vi.spyOn(discovery, 'contexts').mockResolvedValue({ contexts: [{ name: 'lab', defaultContext: true }] });
   vi.spyOn(inventoryApi, 'list').mockResolvedValue({ resources: [guest] });
+  vi.spyOn(provisioning, 'identities').mockResolvedValue({});
+  vi.spyOn(provisioning, 'access').mockResolvedValue({});
+  vi.spyOn(provisioning, 'placement').mockImplementation(async (context, node = '') => ({ context, node, nodes: [{ name: 'pve1' }],
+    templates: node ? [{ vmid: '9000', name: 'clean-ubuntu' }] : [], storages: node ? [{ name: 'local-lvm' }] : [], bridges: node ? [{ name: 'vmbr0', active: true }] : [] }));
   vi.spyOn(resources, 'list').mockRejectedValue(new Error('Whole-lab scans are forbidden'));
   vi.spyOn(templates, 'render').mockImplementation(async (name, params) => ({ resource: name === 'docker-host-vm' ? { ...guest, spec: { context: params.context, cpu: { cores: params.cpuCores }, memory: { size: params.memoryMiB }, diskGiB: params.diskGiB } } : app(params) }));
   vi.mocked(resources.get).mockReset().mockImplementation(async (_api, _kind, name) => { const result = live.get(name); if (!result) throw new ApiError(404, 'not found'); return result; });
@@ -71,10 +76,12 @@ async function fill(label: string, value: string) {
 async function check(label: string, value = true) { const node = control(label) as HTMLInputElement; node.checked = value; node.dispatchEvent(new Event('change', { bubbles: true })); await tick(); }
 async function prepare(existing = false) {
   await open();
+  await fill('SSH access setup', 'advanced');
   if (existing) { await check('Provision a new VM', false); await fill('Saved managed Docker guest', 'docker'); }
   else {
-    await fill('VM name', 'docker'); await fill('Proxmox context', 'lab'); await fill('Proxmox node', 'pve1');
-    await fill('Ubuntu 24.04 amd64 template VMID', '9000'); await fill('Guest SSH public key', 'ssh-ed25519 fixture');
+    await fill('VM name', 'docker'); await fill('Proxmox context', 'lab'); await settle(); await fill('Proxmox node', 'pve1'); await settle();
+    await fill('Ubuntu 24.04 amd64 template', '9000'); await fill('Storage', 'local-lvm'); await fill('Network bridge', 'vmbr0');
+    await check('I confirmed this is a clean Ubuntu'); await fill('Guest SSH public key', 'ssh-ed25519 fixture');
   }
   await fill('Controller-host SSH private key file', '/controller/ssh/id'); await fill('Controller-host verified known_hosts file', '/controller/ssh/new-known-hosts');
   host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();

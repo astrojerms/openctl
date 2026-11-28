@@ -26,6 +26,9 @@
   import Discovery from './Discovery.svelte';
   import JellyfinWizard from './JellyfinWizard.svelte';
   import ComposeWizard from './ComposeWizard.svelte';
+  import Blueprints from './Blueprints.svelte';
+  import Blueprint from './Blueprint.svelte';
+  import Deployment from './Deployment.svelte';
 
   export let me: WhoAmIResponse;
 
@@ -134,6 +137,8 @@
   {/if}
   <aside class:open={sidebarOpen}>
     <a class="sidebar-link" class:active={$route.name === 'compose'} href={routeHref({ name: 'compose' })}>Deploy application</a>
+    <a class="sidebar-link" class:active={$route.name === 'blueprints' || $route.name === 'blueprint'} href={routeHref({ name: 'blueprints' })}>Blueprints</a>
+    <a class="sidebar-link" class:active={$route.name === 'deployments' || $route.name === 'deployment'} href={routeHref({ name: 'deployments' })}>Deployments</a>
     <a
       class="sidebar-link"
       class:active={$route.name === 'discover'}
@@ -188,6 +193,12 @@
       <JellyfinWizard />
     {:else if $route.name === 'compose'}
       <ComposeWizard />
+    {:else if $route.name === 'blueprints' || $route.name === 'deployments'}
+      <Blueprints mode={$route.name} />
+    {:else if $route.name === 'blueprint'}
+      {#key `${me.sessionId}/${$route.blueprint}`}<Blueprint name={$route.blueprint} />{/key}
+    {:else if $route.name === 'deployment'}
+      {#key `${me.sessionId}/${$route.deployment}`}<Deployment name={$route.deployment} />{/key}
     {:else if $route.name === 'settings'}
       <Settings />
     {:else if $route.name === 'list'}

@@ -11,6 +11,9 @@
   import { applicationCheckBadge, applicationChecks, applicationReadiness } from '../lib/detailState';
   import { deploymentArchive, deploymentManifest } from '../lib/deploymentExport';
   import DeploymentPreview from '../components/DeploymentPreview.svelte';
+  import PlacementPicker from '../components/PlacementPicker.svelte';
+  import ManagedAccess from '../components/ManagedAccess.svelte';
+  import type { SSHAccess } from '../lib/provisioning';
 
   let input: JellyfinInputs = {
     name: 'jellyfin', vmName: '', createVM: false, context: '', node: '', templateVMID: 0,
@@ -50,6 +53,13 @@
   let observed: Resource | null = null;
   let verified = false;
   let destroyed = false;
+  let placementValid = false;
+  let accessMode: 'managed' | 'advanced' = 'managed';
+  let preparedAccess: SSHAccess | null = null;
+  function accessModeChanged() {
+    preparedAccess = null; input.sshPublicKey = ''; input.privateKeyFile = ''; input.knownHostsFile = '';
+    dedicated = false; trustedKey = false; publicConsent = false; checkedGates = {};
+  }
 
   onMount(() => {
     void refreshRecovery();
@@ -116,7 +126,7 @@
   }
   function changed(value: ReviewState) {
     if (destroyed) return;
-    if (preview !== value.preview) checkedGates = {};
+    if (preview !== value.preview) { checkedGates = {}; dedicated = false; trustedKey = false; publicConsent = false; }
     state = value;
     steps = value.saved.steps; index = value.saved.cursor;
     preview = value.preview; operation = value.operation;
@@ -138,7 +148,8 @@
   $: allDone = steps.length > 0 && index === steps.length - 1 && stepDone;
   $: gatesSatisfied = (preview?.requiredGates ?? []).every((gate) => checkedGates[gate]);
   $: publicReview = steps.some((step) => step.resource.kind === 'TunnelRoute');
-  $: consentSatisfied = dedicated && trustedKey && (!publicReview || publicConsent);
+  $: trustedKeyRequired = !!current && !(current.resource.apiVersion === VM_API && current.resource.kind === 'VirtualMachine');
+  $: consentSatisfied = dedicated && (!trustedKeyRequired || trustedKey) && (!publicReview || publicConsent);
   $: previewReviewed = verified && !!preview?.operation && !(preview.validationErrors?.length) && !(preview.fieldErrors?.length);
   $: validPreview = previewReviewed && gatesSatisfied && consentSatisfied;
   $: monitorOnly = !!operation && ['pending', 'running'].includes(operation.status);
@@ -146,6 +157,9 @@
   $: applicationReady = current?.resource.apiVersion !== APP_API || applicationReadiness(observed?.status) === 'ready';
   $: checks = applicationChecks(observed?.status);
   $: applicationName = steps.find((step) => step.resource.kind === 'Jellyfin')?.resource.metadata.name ?? input.name;
+  $: appTarget = steps.find((step) => step.resource.kind === 'Jellyfin')?.resource.spec?.target as { privateKeyFile?: string; knownHostsFile?: string; host?: { $ref?: { name?: string } } } | undefined;
+  $: guestName = steps.find((step) => step.resource.kind === 'VirtualMachine')?.resource.metadata.name ?? appTarget?.host?.$ref?.name ?? input.vmName;
+  $: if (!$canEditDesired) { dedicated = false; trustedKey = false; publicConsent = false; checkedGates = {}; }
 
   function saveDownload(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
@@ -165,12 +179,14 @@
   }
   async function prepare() {
     await run(async () => {
-      if (!dedicated || !trustedKey || (input.expose && !publicConsent)) throw new Error('Confirm the dedicated guest, verified SSH host key, and any public exposure before review.');
       if (input.createVM) {
         if (loadingContexts || contextError || !contexts.some((context) => context.name === input.context)) throw new Error('Load and select an active Proxmox context before reviewing a new VM.');
+        if (!placementValid) throw new Error('Observe and select this node, template, storage and bridge, and confirm the source image before preparing a new guest.');
       } else if (loadingVMs || vmError || !vms.some((vm) => vm.metadata.name === input.vmName)) {
         throw new Error('Load saved VM inventory and explicitly select a saved VM before preparing this review. Saved names are not live readiness evidence.');
       }
+      if (accessMode === 'managed' && (!preparedAccess || preparedAccess.vmName !== input.vmName
+        || preparedAccess.privateKeyFile !== input.privateKeyFile || preparedAccess.knownHostsFile !== input.knownHostsFile)) throw new Error('Prepare or explicitly select managed access for this exact VM first.');
       steps = jellyfinDeployment(input);
       index = 0; preview = null; operation = null; observed = null; verified = false;
       // Keep declarations downloadable even when capability/storage preflight fails.
@@ -269,17 +285,13 @@
           {#if loadingContexts}<p role="status">Loading active provider contexts…</p>
           {:else if contextError}<p class="error" role="alert">Active contexts unavailable: {contextError}</p><button type="button" on:click={loadContexts}>Retry provider contexts</button>
           {:else if contexts.length === 0}<p class="hint">No active Proxmox contexts. Configure a provider and restart the controller.</p>{/if}
-          <label>Proxmox node <input bind:value={input.node} required /></label>
-          <label>Ubuntu 24.04 template VMID <input type="number" min="1" bind:value={input.templateVMID} required /></label>
+          <PlacementPicker context={input.context} bind:node={input.node} bind:templateVMID={input.templateVMID} bind:storage={input.storage} bind:bridge={input.bridge} bind:valid={placementValid} />
           <label>VM CPU cores <input type="number" min="1" step="1" bind:value={input.cpuCores} required /></label>
           <label>VM memory (MiB) <input type="number" min="512" step="1" bind:value={input.memoryMiB} required /></label>
           <label>VM OS disk (GiB) <input type="number" min="1" step="1" bind:value={input.diskGiB} required /></label>
-          <label>VM disk and EFI storage <input bind:value={input.storage} required /></label>
-          <label>Network bridge <input bind:value={input.bridge} required /></label>
           <label>Verified PCI/GPU resource mapping <input bind:value={input.pciMapping} required /></label>
           <label>Guest IP (dhcp or reserved CIDR) <input bind:value={input.ip} required /></label>
           {#if input.ip !== 'dhcp'}<label>Gateway <input bind:value={input.gateway} required /></label>{/if}
-          <label>Guest SSH public key <textarea bind:value={input.sshPublicKey} required rows="2"></textarea></label>
           <p class="hint">Defaults: 4 CPU cores, 4096 MiB RAM, 32 GiB OS disk; choose capacity that fits your workload and is at least the template's existing disk size. Preview does not reserve host/storage capacity. UEFI/q35 and GPU passthrough remain configured. Host IOMMU/VFIO and the PCI mapping must already be prepared; OpenCtl does not disconnect host hardware automatically. Existing guests are not resized by this wizard.</p>
         {:else}
           <label>Saved managed VM <select bind:value={input.vmName} required disabled={loadingVMs || !!vmError}><option value="">Select a saved VM</option>{#each vms as vm}<option value={vm.metadata.name}>{vm.metadata.name}</option>{/each}</select></label>
@@ -290,10 +302,16 @@
           <p class="hint">These names come from saved intent, not a live provider scan or proof of GPU/SSH readiness. Preview resolves only the selected VM reference; an unavailable guest blocks review instead of replanning unrelated infrastructure. <a href={routeHref({ name: 'discover' })}>Discover and adopt an existing VM first.</a></p>
         {/if}
         <label>SSH user <input bind:value={input.sshUser} required /></label>
-        <label>Controller-side SSH private key file <input bind:value={input.privateKeyFile} required /></label>
-        <label>Controller-side verified known_hosts file <input bind:value={input.knownHostsFile} required /></label>
-        <label class="check"><input type="checkbox" bind:checked={dedicated} required /> This is a dedicated Ubuntu 24.04 NVIDIA guest. I authorize Docker, driver, mount and service configuration inside it; no other applications share it.</label>
-        <label class="check"><input type="checkbox" bind:checked={trustedKey} required /> I will verify the guest SSH host key and install it in this controller's known_hosts before application Apply. No trust-on-first-use bypass.</label>
+        <label>SSH access setup <select bind:value={accessMode} on:change={accessModeChanged}><option value="managed">Guided controller-managed identity and guest trust</option><option value="advanced">Advanced existing controller-host paths</option></select></label>
+        {#if accessMode === 'managed'}
+          <ManagedAccess vmName={input.vmName} bind:prepared={preparedAccess} bind:publicKey={input.sshPublicKey} bind:privateKeyFile={input.privateKeyFile} bind:knownHostsFile={input.knownHostsFile} />
+          <p>The public key is included in new-guest cloud-init. Existing guests require explicit out-of-band public-key authorization; preparing access never installs a key or proves GPU/SSH readiness.</p>
+        {:else}
+          {#if input.createVM}<label>Guest SSH public key <textarea bind:value={input.sshPublicKey} required rows="2"></textarea></label>{/if}
+          <label>Controller-side SSH private key file <input bind:value={input.privateKeyFile} required /></label>
+          <label>Controller-side verified known_hosts file <input bind:value={input.knownHostsFile} required /></label>
+        {/if}
+        <p>Prepare intent first. Dedicated-guest authorization, verified guest trust and any public exposure require fresh confirmation against each resource preview. No trust-on-first-use or automatic GPU reassignment.</p>
         <p class="hint">A newly installed GPU driver may require an operator-controlled guest reboot. Reapply the same reviewed application afterwards; OpenCtl never reboots or destroys the VM automatically.</p>
       </fieldset>
 
@@ -326,7 +344,7 @@
           <label class="check"><input type="checkbox" bind:checked={publicConsent} required /> I authorize publishing this application at this hostname, after reviewing its access policy.</label>
         {/if}
       </fieldset>
-      <button class="primary" disabled={busy || loadingRecovery || !$canMutate || (input.createVM ? loadingContexts || !!contextError : loadingVMs || !!vmError)}>Prepare and save deployment review</button>
+      <button class="primary" disabled={busy || loadingRecovery || !$canMutate || (input.createVM ? loadingContexts || !!contextError || !placementValid : loadingVMs || !!vmError)}>Prepare and save deployment review</button>
     </form>
   {:else}
     <ol class="steps">{#each steps as step, i}<li class:active={i === index} class:done={verified && (i < index || (i === index && stepDone))}>{step.title}</li>{/each}</ol>
@@ -337,6 +355,7 @@
     {#if current}
       <h3>{index + 1}. {current.title}</h3>
       <pre>{stringify(current.resource)}</pre>
+      <fieldset disabled={busy}><ManagedAccess mode="verify" vmName={guestName} privateKeyFile={typeof appTarget?.privateKeyFile === 'string' ? appTarget.privateKeyFile : ''} knownHostsFile={typeof appTarget?.knownHostsFile === 'string' ? appTarget.knownHostsFile : ''} onprepared={() => { dedicated = false; trustedKey = false; publicConsent = false; checkedGates = {}; }} /></fieldset>
       {#if state?.saved.steps[index]?.attempt}<p>Saved request: <code>{state.saved.steps[index].attempt?.requestId}</code>. Keep this identity when recovering an uncertain submission.</p>{/if}
       {#if uncertain}<p class="notice">This request has no confirmed operation yet. Look it up first. If the controller still reports NotFound, a fresh review can explicitly retransmit the exact same request ID; a new ID must not be used.</p>{/if}
       {#if failedReviewOperation(operation)}<p class="notice">This Apply ended without success. Inspect partial infrastructure first. Refresh the preview and confirm permissions to explicitly retry with a new request ID. No rollback or cleanup is automatic.</p>{/if}
@@ -363,7 +382,7 @@
       <DeploymentPreview {preview} reviewed={previewReviewed}>
           {#each preview?.requiredGates ?? [] as gate}<label class="check"><input type="checkbox" bind:checked={checkedGates[gate]} disabled={busy} /> Explicitly allow {gate}</label>{/each}
           <label class="check"><input type="checkbox" bind:checked={dedicated} disabled={busy} /> I confirm this dedicated guest and authorize the reviewed guest configuration.</label>
-          <label class="check"><input type="checkbox" bind:checked={trustedKey} disabled={busy} /> I verified this guest’s SSH host key in the controller’s known_hosts.</label>
+          {#if trustedKeyRequired}<label class="check"><input type="checkbox" bind:checked={trustedKey} disabled={busy} /> I verified this guest’s SSH host key in the controller’s known_hosts.</label>{/if}
           {#if publicReview}<label class="check"><input type="checkbox" bind:checked={publicConsent} disabled={busy} /> I freshly authorize the declared public hostname and access policy.</label>{/if}
       </DeploymentPreview>
       {#if operation}<p>Operation <code>{operation.id}</code>: <strong>{operation.status}</strong>. Leaving this page does not cancel it.</p>{/if}

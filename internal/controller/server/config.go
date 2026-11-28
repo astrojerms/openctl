@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/url"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -19,6 +20,9 @@ import (
 const (
 	defaultReconcilerInterval = "5m"
 )
+
+// Serialize read/merge/write across configuration services.
+var configWriteMu sync.Mutex
 
 // configHandler implements apiv1.ConfigServiceServer. Reads and
 // writes provider credentials in ~/.openctl/config.yaml. Never
@@ -53,6 +57,11 @@ func (h *configHandler) UpsertProvider(ctx context.Context, req *apiv1.UpsertPro
 	}
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -135,6 +144,11 @@ func (h *configHandler) DeleteProvider(ctx context.Context, req *apiv1.DeletePro
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
 	}
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "load config: %v", err)
@@ -185,6 +199,11 @@ func (h *configHandler) UpdateControllerConfig(ctx context.Context, req *apiv1.U
 		return nil, status.Error(codes.InvalidArgument, "op_retain_per_resource must be non-negative")
 	}
 
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "load config: %v", err)

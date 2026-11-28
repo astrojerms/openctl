@@ -23,6 +23,34 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started,
 
 ## In flight
 
+**2026-11-28 — console-first provisioning and reusable deployments**
+
+- [x] Named Proxmox context/bootstrap editor with verified public trust inputs,
+  private controller-managed identities, startup-only activation and observed
+  node/template/storage/bridge pickers in both guided application flows.
+- [x] Explicit QGA-bound guest trust review/publication, fenced to the exact
+  reviewed physical identity, IPv4 and fingerprint. Managed filesystem access
+  rejects symlinked/public ancestors and publishes trust without overwrites.
+- [x] Typed reusable blueprints and immutable named deployment snapshots in
+  SQLite. Definition revisions/deletion cannot rewrite existing snapshots.
+  Grouped status is saved native history, never live health or a global plan.
+- [x] Independent per-resource preview/Apply, durable actor/intent/flag-bound
+  recovery, fresh consent and exact-key retransmission. Deterministic consent
+  rejection does not reserve an unrecoverable attempt; unknown/pruned work stays
+  recovery-only. Tracking deletion preserves infrastructure.
+- [x] Real console creation/reuse, revision/deletion isolation, reload recovery,
+  strict managed SSH, shipped bootstrap and loopback application readiness within
+  the approved one-vCPU/1024-MiB/8-GiB budget. Offline restore preserved new
+  bookkeeping and identity state without starting a duplicate controller.
+- [x] Tracking-only deletion preserved live task resources; separate native
+  cleanup removed the app/VM and guarded task artifacts. Both original guests
+  remained running, saved inventory returned to two, and private backups remain.
+- [ ] Fresh NVIDIA provisioning and fresh-machine disaster recovery remain
+  explicitly unverified release gates; live workloads were preserved.
+- Verification and limits:
+  [acceptance evidence](docs/homelab-verification.md#console-onboarding-and-reusable-deployment-acceptance).
+  Operator workflow: [reusable deployments](QUICKSTART.md#reuse-a-workflow-without-a-global-plan).
+
 **2026-11-28 — first-operator application delivery and interruption recovery**
 
 - [x] Shipped `docker-host-vm` and `compose-application`: supported clean Ubuntu
