@@ -170,12 +170,10 @@ func TestConcurrentVerificationKeepsOneExactBinding(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, err := s.Verify(context.Background(), a.ID, trust.VMIdentity, trust.IP, trust.KeyFingerprint, func(string) (*Trust, error) { return trust, nil })
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
