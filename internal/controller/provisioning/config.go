@@ -10,10 +10,11 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/openctl/openctl/internal/config"
-	proxmoxclient "github.com/openctl/openctl/pkg/proxmox/client"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
+
+	"github.com/openctl/openctl/internal/config"
+	proxmoxclient "github.com/openctl/openctl/pkg/proxmox/client"
 )
 
 type SnippetSSH struct {
@@ -343,7 +344,7 @@ func (d *ConfigDocument) SaveContext(root string, in ContextInput) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	if err = f.Chmod(0600); err == nil {
 		_, err = f.Write(data)
 	}
@@ -357,7 +358,7 @@ func (d *ConfigDocument) SaveContext(root string, in ContextInput) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(f.Name(), filepath.Join(root, config.ConfigFileName)); err != nil {
+	if err := os.Rename(f.Name(), filepath.Join(root, config.ConfigFileName)); err != nil {
 		return err
 	}
 	return syncDir(root, root)

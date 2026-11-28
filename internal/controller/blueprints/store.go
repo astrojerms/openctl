@@ -92,7 +92,7 @@ func (s *Store) SaveBlueprint(ctx context.Context, b Blueprint, expected string,
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	b.Revision = token()
 	b.UpdatedAt = now()
 	b.CreatedAt = b.UpdatedAt
@@ -165,7 +165,7 @@ func (s *Store) CreateDeployment(ctx context.Context, d Deployment) (*Deployment
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// The rendered revision must still be current at snapshot publication.
 	var revision string
 	if err := tx.QueryRowContext(ctx, `SELECT revision FROM blueprint_definitions WHERE name=?`, d.BlueprintName).Scan(&revision); err != nil {
@@ -310,7 +310,7 @@ func (s *Store) Associate(ctx context.Context, name, id, revision string, a Atte
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	d, err := loadDeployment(ctx, tx, name)
 	if err != nil {
 		return nil, err
@@ -375,7 +375,7 @@ func (s *Store) DeleteDeployment(ctx context.Context, name string, confirmed boo
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	d, err := loadDeployment(ctx, tx, name)
 	if err != nil {
 		return err

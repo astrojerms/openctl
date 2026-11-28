@@ -5,15 +5,17 @@ import (
 	"encoding/json"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	"github.com/openctl/openctl/internal/controller/auth"
 	"github.com/openctl/openctl/internal/controller/blueprints"
 	"github.com/openctl/openctl/internal/controller/operations"
 	"github.com/openctl/openctl/internal/controller/providers"
 	"github.com/openctl/openctl/internal/templates"
 	apiv1 "github.com/openctl/openctl/pkg/api/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func blueprintDefinition(t *testing.T) *structpb.Struct {
@@ -110,19 +112,19 @@ func TestDeploymentLostAcknowledgementRecoversExactNativeRequest(t *testing.T) {
 	if _, err := reopened.ApplyDeploymentStep(bob, request); status.Code(err) != codes.AlreadyExists {
 		t.Fatal("actor stole request", err)
 	}
-	changed := *request
+	changed := proto.Clone(request).(*apiv1.ApplyDeploymentStepRequest)
 	changed.AllowDestructive = false
-	if _, err := reopened.ApplyDeploymentStep(ctx, &changed); status.Code(err) != codes.AlreadyExists {
+	if _, err := reopened.ApplyDeploymentStep(ctx, changed); status.Code(err) != codes.AlreadyExists {
 		t.Fatal("consent flags changed", err)
 	}
-	changed = *request
+	changed = proto.Clone(request).(*apiv1.ApplyDeploymentStepRequest)
 	changed.RequestId = "fresh"
-	if _, err := reopened.ApplyDeploymentStep(ctx, &changed); status.Code(err) != codes.FailedPrecondition {
+	if _, err := reopened.ApplyDeploymentStep(ctx, changed); status.Code(err) != codes.FailedPrecondition {
 		t.Fatal("active request allowed fresh key", err)
 	}
-	changed = *request
+	changed = proto.Clone(request).(*apiv1.ApplyDeploymentStepRequest)
 	changed.ExpectedIntentRevision = "swapped"
-	if _, err := reopened.ApplyDeploymentStep(ctx, &changed); status.Code(err) != codes.Aborted {
+	if _, err := reopened.ApplyDeploymentStep(ctx, changed); status.Code(err) != codes.Aborted {
 		t.Fatal("snapshot revision swapped", err)
 	}
 	var count int

@@ -176,7 +176,7 @@ func writeRecord(root, path string, value any, replace bool) error {
 	}
 	defer dir.Close()
 	temp := ".record-" + uuid.NewString()
-	defer unix.Unlinkat(int(dir.Fd()), temp, 0)
+	defer func() { _ = unix.Unlinkat(int(dir.Fd()), temp, 0) }()
 	if err := writeExclusive(dir, temp, data); err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func publishTrust(root, path string, content []byte, recoverable bool) error {
 		return err
 	}
 	temp := ".trust-" + uuid.NewString()
-	defer unix.Unlinkat(int(dir.Fd()), temp, 0)
+	defer func() { _ = unix.Unlinkat(int(dir.Fd()), temp, 0) }()
 	if err := writeExclusive(dir, temp, content); err != nil {
 		return err
 	}

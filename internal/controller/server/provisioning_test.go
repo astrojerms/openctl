@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openctl/openctl/internal/controller/auth"
-	"github.com/openctl/openctl/internal/controller/providers"
-	apiv1 "github.com/openctl/openctl/pkg/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/openctl/openctl/internal/controller/auth"
+	"github.com/openctl/openctl/internal/controller/providers"
+	apiv1 "github.com/openctl/openctl/pkg/api/v1"
 )
 
 type provisioningProvider struct {
