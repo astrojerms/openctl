@@ -11,7 +11,11 @@ import (
 
 func preparedAccess(t *testing.T) (*Store, *Access) {
 	t.Helper()
-	s := NewStore(t.TempDir())
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(root)
 	i, err := s.CreateIdentity(context.Background(), "controller")
 	if err != nil {
 		t.Fatal(err)

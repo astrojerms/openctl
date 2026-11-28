@@ -84,6 +84,9 @@ func TestMissingProvisioningRootFailsClosedWithoutHOMEFallback(t *testing.T) {
 }
 func TestSavedNamedContextsAreSanitizedAndRequireRestart(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	h := newProvisioningHandler(nil, root)
 	ctx := ctxWithRole(auth.RoleAdmin)
 	for _, name := range []string{"one", "two"} {
